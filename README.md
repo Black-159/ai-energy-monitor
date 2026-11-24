@@ -1,129 +1,269 @@
 # Yapay Zekâ Destekli Akıllı Enerji İzleme Sistemi
 
-230 V AC yüklerin ölçümlerini toplamak, tüketim geçmişini göstermek ve olağan dışı davranışları incelemek için geliştirilen IoT projesi.
+230 V AC yüklerin gerilim, akım, aktif güç ve enerji tüketimini izlemek; tüketimdeki olağan dışı değişimleri yapay zekâ ile belirlemek amacıyla geliştirilen IoT projesidir.
 
-**Mevcut aşama:** sahte AC ölçümleriyle yerel geliştirme. Gerçek ölçüm donanımı henüz bağlanmadı. Sistem röle veya priz açma/kapatma işlevi içermez.
+Proje şu anda **AC simülasyonu aşamasındadır**. MQTT üzerinden gönderilen sahte ölçümler FastAPI aracılığıyla Supabase’e kaydedilir ve web panelinde gösterilir.
 
-## Nasıl çalışır?
+Gerçek ölçüm donanımı henüz bağlanmamıştır. Sistem şu aşamada priz açma/kapatma işlevi içermez.
+
+## Sistemin Çalışması
 
 ```text
-AC simülatörü → MQTT broker → Subscriber → Kalıcı SQLite kuyruğu
-                                                ↓
-                                             FastAPI
-                                                ↓
-                                             Supabase
-                                                ↓
-                                             Web paneli
-
-Supabase ölçümleri → Deneysel AC dedektörü → Tamamlanan simülasyon alarmları
+Ölçüm simülatörü
+       │
+       ▼
+   MQTT Broker
+       │
+       ▼
+  MQTT Subscriber
+       │ HTTP POST
+       ▼
+   FastAPI API
+       │
+       ▼
+    Supabase
+       │
+       ▼
+   Web Paneli
 ```
 
-Donanım seçildiğinde simülatör yerine cihazın ölçümlerini ortak JSON biçimine çeviren adaptör hazırlanacaktır.
+Donanım aşamasında simülatörün yerini gerçek ölçüm cihazı alacaktır. Kullanılacak donanıma göre veri aktarım adaptörü hazırlanacaktır.
 
-## Özellikler
+## Mevcut Özellikler
 
-- Gerilim (V), akım (A), aktif güç (W), güç faktörü, enerji (Wh) ve frekans (Hz).
-- Son ölçüm, güç geçmişi, kayıt aralığı filtresi ve güncellik uyarısı.
-- Ölçüm zamanı ve sunucuya kayıt zamanının ayrı gösterilmesi.
-- Diske yazılan ölçüm kuyruğu ve sırası korunan HTTP tekrarları.
-- Aynı UUID ile gelen tekrarların kayıt içeriğiyle doğrulanması.
-- Bağlantı, bekleyen/inceleme gereken kayıt ve analiz durumu göstergeleri.
-- Yalnızca simülatörde, açıkça etkinleştirilen deneysel AC analizi.
-- Eski 5 V DC deneylerinin ve alarmlarının AC'den ayrılması.
+- MQTT üzerinden JSON ölçüm aktarımı
+- Ölçümlerin doğrulanması ve Supabase’e kaydedilmesi
+- Benzersiz ölçüm kimliğiyle tekrar kayıtların önlenmesi
+- Cihaz ve veri kaynağına göre ölçüm filtreleme
+- Web panelinde son ölçüm ve güç geçmişi grafiği
+- Ölçüm zamanı ile sunucuya kayıt zamanının ayrı gösterilmesi
+- Eski ölçümler için güncellik uyarısı
+- AC ve eski DC deneylerinin birbirinden ayrılması
+- Diskte kalıcı ölçüm kuyruğu ve gönderim sırasını koruyan HTTP tekrarları
+- Panelde bağlantı, kuyruk ve aktif/tamamlanan alarm durumu
+- Yalnız simülatörde açıkça etkinleştirilen canlı AC analizi
 
-## Yapay zekâ durumu
+### İzlenen Değerler
 
-Isolation Forest, normal 45–55 W **sentetik AC yükü** için eğitildi. Eğitim, normal eşik ayarı ve test koşuları ayrıdır. Kural + AI, üç senaryodaki 12 olayın her birinde en az bir tespit üretti; ayrıca 4 yeni yanlış alarm verdi. Olay boyunca tespit kesintili olabilir; bu sonuç yüzde 100 doğruluk anlamına gelmez.
+| Alan | Açıklama | Birim |
+|---|---|---|
+| `voltage` | Gerilim | V |
+| `current` | Akım | A |
+| `power` | Aktif güç | W |
+| `power_factor` | Güç faktörü | Birimsiz |
+| `energy_wh` | Enerji sayacı | Wh |
+| `frequency_hz` | Frekans | Hz |
+| `measured_at` | Ölçümün üretildiği zaman | Saat dilimli tarih |
+| `measurement_id` | Benzersiz ölçüm kimliği | UUID |
+| `device_id` | Ölçümü üreten cihazın kimliği | Metin |
+| `source` | Verinin kaynağı | `simulator` / `device` |
 
-[Model değerlendirme raporu](docs/ac_model_report.md)
+AC sistemlerde `V × I`, görünür gücü ifade eder. Aktif güç, güç faktörüne de bağlıdır. Gerçek cihazdan alınan aktif güç değeri doğrudan kullanılmalıdır.
 
-Canlı AC analizi varsayılan olarak kapalıdır. `AC_SIMULATION_AI=true` yalnızca `ac-demo-01 / simulator / ac` profiline izin verir. **Gerçek cihaz verisi için bu model etkinleşmez.**
+Enerji sayacı cihaz veya simülasyon yeniden başladığında sıfırlanabilir; doğrudan günlük tüketim toplamı olarak yorumlanmamalıdır.
 
-## Kullanılan teknolojiler
+## Kullanılan Teknolojiler
 
-Python 3.13, FastAPI, Supabase/PostgreSQL, Paho MQTT, SQLite, scikit-learn, HTML/CSS/JavaScript ve Chart.js.
+- Python
+- FastAPI ve Uvicorn
+- Supabase / PostgreSQL
+- Eclipse Paho MQTT
+- HTML, CSS ve JavaScript
+- Chart.js
+- scikit-learn — anomali tespiti deneyleri
 
 ## Kurulum
+
+### 1. Projeyi İndirin
 
 ```powershell
 git clone https://github.com/Black-159/ai-energy-monitor.git
 cd ai-energy-monitor
-python -m venv .venv
-& .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-
-if (!(Test-Path .env)) { Copy-Item .env.example .env }
-if (!(Test-Path .\mqtt\mqtt.env)) { Copy-Item .\mqtt\mqtt.env.example .\mqtt\mqtt.env }
 ```
 
-Backend `.env` dosyasına kendi Supabase URL ve yalnız sunucuda tutulan yetkili anahtarını ekle. AC başlangıç ayarları:
+### 2. Python Ortamını Hazırlayın
+
+Python 3.13 ile geliştirilmiştir.
+
+```powershell
+python -m venv .venv
+& .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+Komutlarda sanal ortamın Python’u doğrudan kullanıldığı için ortamı ayrıca etkinleştirmek gerekmez.
+
+### 3. Yerel Ayarları Oluşturun
+
+Mevcut ayar dosyalarınız varsa üzerlerine yazmayın.
+
+```powershell
+if (!(Test-Path .env)) {
+    Copy-Item .env.example .env
+}
+
+if (!(Test-Path .\mqtt\mqtt.env)) {
+    Copy-Item .\mqtt\mqtt.env.example .\mqtt\mqtt.env
+}
+```
+
+Backend `.env` dosyasını kendi Supabase bağlantınızla düzenleyin:
 
 ```dotenv
+SUPABASE_URL=https://YOUR-PROJECT.supabase.co
+SUPABASE_KEY=YOUR-BACKEND-KEY
+
 MONITOR_MODE=ac
 MONITOR_DEVICE_ID=ac-demo-01
 MONITOR_SOURCE=simulator
-AC_SIMULATION_AI=false
 ```
 
-`mqtt/mqtt.env` içinde broker/API adresi, `DEVICE_ID=ac-demo-01` ve benzersiz topic ayarlanır. Örnek topic'teki `CHANGE-ME` değiştirilmelidir. Publisher ve subscriber aynı topic'i kullanır. Ortam değişkenleri dosyadan önceliklidir. Gizli ayarları paylaşma veya Git'e ekleme.
+Supabase anahtarını yalnızca backend tarafında tutun.
 
-### Veritabanı
+`mqtt/mqtt.env` dosyasında broker, topic, cihaz ve API ayarlarını yapın. Örnek topic içindeki `CHANGE-ME` bölümünü kendinize ait benzersiz bir değerle değiştirin.
 
-- Boş yeni veritabanı: `database/000_base.sql`, ardından `001_ac_fields.sql`.
-- Mevcut ölçüm tabloları: yalnızca `001_ac_fields.sql`.
-- Deneysel AC alarmları: ayrıca `002_ac_simulation_events.sql`.
+```dotenv
+MQTT_BROKER=test.mosquitto.org
+MQTT_PORT=1883
+MQTT_TLS=false
+MQTT_TOPIC=akilli-enerji/CHANGE-ME/ac-demo-01/measurements
+DEVICE_ID=ac-demo-01
+API_URL=http://127.0.0.1:8000/api/veri-ekle
+```
 
-SQL dosyaları Supabase SQL Editor'da çalıştırılır. `000_base.sql` mevcut tabloları görünce işlemi durdurur. DC alarm tablosu AC alarm tablosundan ayrıdır.
+`MONITOR_DEVICE_ID` ve `DEVICE_ID` değerleri aynı cihazı göstermelidir. Publisher ve subscriber aynı topic’i kullanmalıdır.
 
-## Çalıştırma
+PowerShell’de önceden tanımlanmış ortam değişkenleri dosyadaki ayarların önüne geçebilir. Ayarları değiştirdikten sonra ilgili programları yeniden başlatın.
 
-Proje kökünde ayrı terminaller aç:
+### 4. Veritabanını Hazırlayın
+
+Supabase SQL Editor üzerinden:
+
+- **Yeni ve boş veritabanında:** önce `database/000_base.sql`, ardından `database/001_ac_fields.sql` dosyasını çalıştırın.
+- **Mevcut proje tabloları varsa:** yalnızca `database/001_ac_fields.sql` dosyasını çalıştırın.
+
+AC geçişi, mevcut ölçüm tablosuna güç faktörü, enerji ve frekans sütunlarını ekler. Eski ölçümleri silmez veya AC ölçümü olarak dönüştürmez.
+
+## Sistemi Çalıştırma
+
+Aşağıdaki komutları proje klasöründe, üç ayrı terminalde çalıştırın.
+
+### Terminal 1 — API
 
 ```powershell
-# API
 & .\.venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
+- Web paneli: http://127.0.0.1:8000/
+- API dokümantasyonu: http://127.0.0.1:8000/docs
+- Aktif cihaz ayarı: http://127.0.0.1:8000/api/config
+
+### Terminal 2 — MQTT Dinleyicisi
+
 ```powershell
-# MQTT köprüsü
 & .\.venv\Scripts\python.exe .\mqtt\subscriber.py
 ```
 
+`DİNLENİYOR` mesajı, topic aboneliğinin kurulduğunu gösterir.
+
+### Terminal 3 — AC Simülatörü
+
 ```powershell
-# Üç sahte AC ölçümü
 & .\.venv\Scripts\python.exe .\mqtt\publisher_ac.py --count 3 --interval 2
 ```
 
-Panel: http://127.0.0.1:8000/ · API dokümantasyonu: http://127.0.0.1:8000/docs
+Bu komut iki saniye arayla üç sahte AC ölçümü gönderir.
 
-**Canlı simülasyon analizi, kuyruk inceleme ve bağlantı kopması testi:** [Adım adım kurulum](docs/PARCA_ONCESI_KURULUM.md).
+Subscriber terminalinde `POST OK 200` görülmesi, API’nin kaydı başarılı olarak yanıtladığını gösterir. Son ölçümler web panelinde görüntülenebilir.
 
-## Ölçüm sözleşmesi
+Programları durdurmak için ilgili terminalde `Ctrl+C` kullanın.
 
-Zorunlu HTTP alanları: `device_id`, `voltage`, `current`, `power`.
-MQTT ayrıca `measured_at` (saat dilimli ISO tarih), `measurement_id` (UUID) ve `source` (`simulator` / `device`) ister.
-İsteğe bağlı AC alanları: `power_factor`, `energy_wh`, `frequency_hz`. AC analizi güç faktörü ve geçerli ölçüm kimliği/zamanı ister.
+## Yapay Zekâ Çalışmaları
 
-Sayısal alanlar gerçek JSON sayısı olmalıdır; metin sayılar, true, NaN/Infinity kabul edilmez. AC'de V×I görünür güçtür; aktif güç yerine otomatik kullanılmaz. Enerji sayacı cihaz/simülasyon yeniden başlayınca sıfırlanabilir.
+Eski 5 V DC deneyleri `analysis` klasöründe korunur; bu model AC ölçümlerine uygulanmaz.
 
-## Kontroller
+AC için ayrı Isolation Forest modeli, sentetik normal 45–55 W yük verisiyle eğitildi. Eğitimde 10.000, ayrı normal eşik ayarında 5.000 ölçüm kullanıldı. Üç bağımsız test koşusundaki 5.400 ölçümde hibrit yöntem 12 olayın her birinde en az bir tespit üretti ve 4 yeni yanlış alarm verdi. Bu sonuç olay boyunca kesintisiz tespit veya yüzde 100 doğruluk anlamına gelmez.
+
+[Değerlendirme raporu](docs/ac_model_report.md)
+
+Modeli yerelde üretmek için:
+
+```powershell
+& .\.venv\Scripts\python.exe -B .\analysis\ac_simulation.py
+```
+
+Canlı analiz yalnızca `AC_SIMULATION_AI=true`, AC modu ve `ac-demo-01 / simulator` profiliyle açılır. Gerçek cihaz verisi bu modele alınmaz. Yeni alarm tablosu için `database/002_ac_simulation_events.sql` çalıştırılmalıdır.
+
+[Canlı demo, kuyruk ve kopma testi kurulumu](docs/PARCA_ONCESI_KURULUM.md)
+
+Canlı demoda 100 W güç olayı yaklaşık 5,4 saniyelik kural alarmıyla panelde doğrulandı. Aynı koşuda küçük sapma için AI alarmı oluşmadı; gerçek cihaz ve AI başarısı ayrıca doğrulanacaktır.
+
+## Testler
 
 ```powershell
 & .\.venv\Scripts\python.exe -B -m unittest discover -s tests -v
+```
+
+Testler; API davranışını, ölçüm doğrulamasını, AC/DC ayrımını ve yayıncı kontrollerini kapsar. Otomatik testler canlı Supabase veya MQTT broker kullanmaz. Ayrı kesinti testi gerçek localhost HTTP sunucusunda bağlantı yokluğu, sıralı toparlanma ve kayıttan sonra yanıt kaybını sınar.
+
+AC simülasyonu ayrıca MQTT → API → Supabase → dedektör → alarm kaydı → panel akışı üzerinden elle doğrulanmıştır.
+
+48 Python testi ve sahte ekran/HTTP verisiyle çalışan panel JavaScript kontrolü geçmiştir:
+
+```powershell
 node .\tests\dashboard_smoke.cjs
 ```
 
-Otomatik testler gerçek Supabase'e yazmaz. Python testleri veri doğrulama, yeniden başlatma, tekrar gönderim, API ve analiz akışını; Node kontrolü panel JavaScript'ini sahte ekran ve HTTP verisiyle sınar. Görsel tarayıcı ve gerçek donanım doğrulamasının yerine geçmez.
+Bu kontroller gerçek donanım doğrulamasının yerine geçmez.
 
-## Güvenlik ve sınırlar
+## Proje Yapısı
 
-Public broker yalnızca sahte veri içindir. Benzersiz topic erişim yetkisi sağlamaz. Gerçek tüketim için özel broker, TLS, cihaz yetkileri ve uygun muhafaza/elektriksel kurulum gerekir. MQTT istemcileri TLS ve kullanıcı adı/parola ayarlarını destekler.
+```text
+ai-energy-monitor/
+├── main.py                  # FastAPI uygulaması
+├── measurement_schema.py    # Ölçüm doğrulama modeli
+├── settings.py              # Panel ve çalışma profili ayarları
+├── requirements.txt
+├── .env.example
+├── dashboard/
+│   └── index.html           # Ölçüm paneli
+├── mqtt/
+│   ├── config.py            # Ortak MQTT bağlantı ayarları
+│   ├── subscriber.py        # MQTT → HTTP köprüsü
+│   ├── publisher_ac.py      # AC ölçüm simülatörü
+│   └── mqtt.env.example
+├── database/
+│   ├── 000_base.sql         # Boş veritabanı kurulumu
+│   └── 001_ac_fields.sql    # AC alanlarının eklenmesi
+├── analysis/                # AC eğitim/canlı analiz ve eski DC deneyleri
+└── tests/                   # Otomatik testler
+```
 
-API kimlik doğrulaması içermez ve yalnızca yerelde çalıştırılmalıdır. İnternete açılmadan önce erişim kontrolü gerekir. Broker onayı Supabase kaydı değildir; kalıcı kuyruk ağ kesintilerine dayanımı artırır ancak disk arızası, QoS0 veya broker'ın sildiği oturumlar için kayıpsızlık garantisi vermez.
+## Güvenlik ve Mevcut Sınırlar
 
-Aktif alarmlar panelde süreç durumundan gösterilir; veritabanına tamamlandıklarında yazılır. Ölçüm boşluğu aktif alarmı tamamlanmış gibi kaydetmez; kesinti sayacı artar. Ayrıntılar kurulum belgesindedir.
+- Public MQTT broker yalnızca sahte test verileri için kullanılmalıdır.
+- Benzersiz topic, erişim kontrolü veya kimlik doğrulama sağlamaz.
+- Gerçek tüketim verileri için özel broker, TLS ve topic erişim kuralları gerekir.
+- MQTT istemcileri TLS ve kullanıcı adı/parola ayarlarını destekler.
+- Mevcut API kimlik doğrulaması içermez; doğrudan internete açılmamalıdır.
+- `.env`, `mqtt.env` ve gizli anahtarlar Git’e eklenmemelidir.
+- MQTT broker onayı, verinin veritabanına kaydedildiğini garanti etmez.
+- Subscriber ölçümleri `runtime/` altında SQLite kuyruğunda tutar; ağ/5xx/429 hatalarında gecikmeli ve sıralı tekrar yapar. Kalıcı 4xx hatalar silinmeden incelemeye ayrılır.
+- QoS1 mesajı yerel disk kaydından sonra onaylanır. Disk arızası, QoS0 veya broker oturumunun silinmesi için kayıpsızlık garantisi yoktur.
+- Aktif alarm panelde gösterilir; tamamlanınca veritabanına kaydedilir. Ölçüm boşluklarında kesinti sayacı artar.
+- Gerçek 230 V ölçümü ve donanım bağlantısı henüz doğrulanmamıştır.
 
-## Takım çalışması ve sonraki aşama
+## Takım Çalışması
 
-Her geliştirici kendi yerel ayar dosyalarını oluşturur. Özellikler ayrı branch ve pull request ile birleştirilir. `runtime/`, eğitim çıktıları, şifreler ve sanal ortam Git dışında tutulur.
+Her geliştirici kendi yerel ayar dosyalarını oluşturmalıdır. Gizli anahtarlar depoda veya pull request içinde paylaşılmamalıdır.
 
-Donanım seçimi, cihaz adaptörü, referansla gerçek ölçüm doğrulaması ve gerçek yük verisiyle bağımsız AI eğitimi sonraki aşamadır. Bu proje elektriksel koruma cihazı değildir.
+Değişiklikler ayrı branch üzerinde geliştirilip test edildikten sonra pull request ile birleştirilmelidir.
+
+## Sonraki Aşamalar
+
+- AC modelinin yanlış alarm ve kesintili tespit davranışını yeni verilerde iyileştirmek
+- Gerçek ölçüm donanımının seçimi ve entegrasyonu
+- Gerçek verilerle model değerlendirmesi
+- Gerçek cihazla bağlantı kopması ve yeniden başlatma doğrulaması
+- Gerçek kullanım için erişim kontrolü ve bağlantı güvenliği
+
+Yerel çalışma dosyaları (`runtime/`), model çıktıları (`analysis/ac_artifacts/`) ve gizli ayarlar Git dışında tutulur.
