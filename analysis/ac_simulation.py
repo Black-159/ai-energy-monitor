@@ -12,6 +12,7 @@ import joblib
 import numpy as np
 import sklearn
 from sklearn.ensemble import IsolationForest
+from sklearn.covariance import EllipticEnvelope
 
 WINDOW = 10
 STREAK = 5
@@ -53,7 +54,7 @@ def make_rows(seed, count, events=False):
     return rows
 
 
-def window_features(rows, window=WINDOW, gap_tolerance=0):
+def window_features(rows, window=WINDOW, gap_tolerance=0, rule_limit=None):
     recent = deque(maxlen=window)
     previous = None
     features = []
@@ -62,7 +63,7 @@ def window_features(rows, window=WINDOW, gap_tolerance=0):
         if previous is not None and abs((time-previous).total_seconds()-1) > gap_tolerance:
             recent.clear()
         previous = time
-        if row["power"] <= 1 or row.get("power_factor") is None:
+        if row["power"] <= 1 or row.get("power_factor") is None or (rule_limit is not None and row["power"] > rule_limit):
             recent.clear()
             features.append(None)
             continue
@@ -76,22 +77,29 @@ def digest(rows):
     return hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()
 
 
-def fit_model(train_count=10000, calibration_count=5000):
+def fit_model(train_count=10000, calibration_count=5000, algorithm="elliptic"):
     train = make_rows(TRAIN_SEED, train_count)
     calibration = make_rows(CALIBRATION_SEED, calibration_count)
     x = [f for f in window_features(train) if f is not None]
     c = [f for f in window_features(calibration) if f is not None]
     if len(x) < 100 or len(c) < 100:
         raise ValueError("At least 100 usable fit and calibration windows required")
-    model = IsolationForest(n_estimators=150, random_state=42, n_jobs=1)
+    if algorithm == "elliptic":
+        model = EllipticEnvelope(contamination=.01, random_state=42)
+        version, quantile = 2, .001
+    elif algorithm == "isolation_forest":
+        model = IsolationForest(n_estimators=150, random_state=42, n_jobs=1)
+        version, quantile = 1, .01
+    else:
+        raise ValueError("Unknown algorithm")
     model.fit(x)
     # Calibration is normal-only; test labels and scores never enter threshold selection.
-    threshold = float(np.quantile(model.score_samples(c), .01))
-    metadata = dict(scope="synthetic_ac_45_55w", model_version=1, train_seed=TRAIN_SEED,
+    threshold = float(np.quantile(model.score_samples(c), quantile))
+    metadata = dict(scope="synthetic_ac_45_55w", model_version=version, algorithm=algorithm, reset_on_rule=version==2, train_seed=TRAIN_SEED,
                     calibration_seed=CALIBRATION_SEED, train_rows=len(train), calibration_rows=len(calibration),
                     train_features=len(x), calibration_features=len(c), train_sha256=digest(train),
                     calibration_sha256=digest(calibration), features=["trailing_mean_power_w", "trailing_mean_power_factor"],
-                    window_samples=WINDOW, gap_tolerance_seconds=.5, required_consecutive_samples=STREAK, threshold_quantile=.01,
+                    window_samples=WINDOW, gap_tolerance_seconds=.5, required_consecutive_samples=STREAK, threshold_quantile=quantile,
                     threshold=threshold, rule_w=RULE_W, python=platform.python_version(), sklearn=sklearn.__version__,
                     data_origin="synthetic only; no physical measurements", live_enabled=False)
     return dict(model=model, threshold=threshold, metadata=metadata)
@@ -99,9 +107,9 @@ def fit_model(train_count=10000, calibration_count=5000):
 
 def detect(bundle, rows):
     config = bundle["metadata"]
-    if config.get("scope") != "synthetic_ac_45_55w" or config.get("model_version") != 1:
+    if config.get("scope") != "synthetic_ac_45_55w" or config.get("model_version") not in (1,2):
         raise ValueError("Unsupported model scope/version")
-    features = window_features(rows, window=config["window_samples"], gap_tolerance=config.get("gap_tolerance_seconds",0))
+    features = window_features(rows, window=config["window_samples"], gap_tolerance=config.get("gap_tolerance_seconds",0), rule_limit=config["rule_w"] if config.get("reset_on_rule",False) else None)
     indices = [i for i, f in enumerate(features) if f is not None]
     suspects = set()
     if indices:
@@ -135,10 +143,10 @@ def evaluate(rows, flags):
     return results
 
 
-def run(output=OUTPUT):
+def run(output=OUTPUT, algorithm="elliptic"):
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
-    bundle = fit_model()
+    bundle = fit_model(algorithm=algorithm)
     joblib.dump(bundle, output / "ac_simulation.joblib")
     (output / "metadata.json").write_text(json.dumps(bundle["metadata"], indent=2), encoding="utf-8")
     scenarios = []
@@ -163,4 +171,6 @@ def run(output=OUTPUT):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, default=OUTPUT)
-    run(parser.parse_args().output)
+    parser.add_argument("--algorithm", choices=("elliptic","isolation_forest"), default="elliptic")
+    args=parser.parse_args()
+    run(args.output,args.algorithm)

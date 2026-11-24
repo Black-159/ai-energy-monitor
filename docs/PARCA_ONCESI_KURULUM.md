@@ -81,3 +81,7 @@ Python testleri sahte veritabanı HTTP sınırı kullanır; canlı Supabase'e ya
 - Gerçek normal çalışma verisini toplayıp ayrı model/bağımsız test hazırlamak. Sentetik model gerçek prizin güvenlik sistemi değildir.
 
 230 V montajı veya fiziksel güvenlik testi bu yazılım hazırlığının parçası değildir; donanım seçimi ve uygun yetkinlikle yapılmalıdır.
+
+## AI model v2
+
+Varsayılan model EllipticEnvelope v2'dir. Karşılaştırma için `analysis/validate_ac_v2.py` çalıştırılır; yalnız aday üretir ve aktif dosyayı değiştirmez. Model yeniden eğitilmeden önce dedektörü durdur; model kimliği değiştiğinde yeni checkpoint kullanılır ve eski alarmlar kendi model kimliğinde kalır. Eski model bu bilgisayarda runtime/model-backup-* altında korunmuştur. Gerçek cihaz için bu sentetik modeli açma.

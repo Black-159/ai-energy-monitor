@@ -181,7 +181,7 @@ Programları durdurmak için ilgili terminalde `Ctrl+C` kullanın.
 
 Eski 5 V DC deneyleri `analysis` klasöründe korunur; bu model AC ölçümlerine uygulanmaz.
 
-AC için ayrı Isolation Forest modeli, sentetik normal 45–55 W yük verisiyle eğitildi. Eğitimde 10.000, ayrı normal eşik ayarında 5.000 ölçüm kullanıldı. Üç bağımsız test koşusundaki 5.400 ölçümde hibrit yöntem 12 olayın her birinde en az bir tespit üretti ve 4 yeni yanlış alarm verdi. Bu sonuç olay boyunca kesintisiz tespit veya yüzde 100 doğruluk anlamına gelmez.
+AC simülasyonunda v1 Isolation Forest ile karşılaştırılan v2 EllipticEnvelope modeli kullanılır. Aynı güç/güç faktörü pencere ortalamaları, normal eğitim ve ayrı normal kalibrasyonla değerlendirilir. Yeni son testte v2, 12 olayın tamamında tespit üretti; bu olay koşularında yeni yanlış alarm yoktu. Ayrı altı saatlik sentetik normal kontrolde 1 yanlış alarm oluştu. Bunlar gerçek cihaz doğruluğu veya yüzde 100 örnek başarısı anlamına gelmez.
 
 [Değerlendirme raporu](docs/ac_model_report.md)
 
@@ -195,7 +195,7 @@ Canlı analiz yalnızca `AC_SIMULATION_AI=true`, AC modu ve `ac-demo-01 / simula
 
 [Canlı demo, kuyruk ve kopma testi kurulumu](docs/PARCA_ONCESI_KURULUM.md)
 
-Canlı demoda 100 W güç olayı yaklaşık 5,4 saniyelik kural alarmıyla panelde doğrulandı. Aynı koşuda küçük sapma için AI alarmı oluşmadı; gerçek cihaz ve AI başarısı ayrıca doğrulanacaktır.
+Canlı demoda 100 W güç olayı yaklaşık 5,4 saniyelik kural alarmıyla panelde doğrulandı. V1 ile aynı koşuda küçük sapma kaçmıştı. V2 ile 75 ölçümlük yeni canlı demoda 55,78 W başlangıçlı AI alarmı ve 100 W kural alarmı Supabase'e kaydedilerek doğrulandı. Bu, sentetik veriyle gerçek taşıma zinciri testidir; fiziksel cihaz hâlâ doğrulanmamıştır.
 
 ## Testler
 
@@ -207,7 +207,7 @@ Testler; API davranışını, ölçüm doğrulamasını, AC/DC ayrımını ve ya
 
 AC simülasyonu ayrıca MQTT → API → Supabase → dedektör → alarm kaydı → panel akışı üzerinden elle doğrulanmıştır.
 
-48 Python testi ve sahte ekran/HTTP verisiyle çalışan panel JavaScript kontrolü geçmiştir:
+51 Python testi ve sahte ekran/HTTP verisiyle çalışan panel JavaScript kontrolü geçmiştir:
 
 ```powershell
 node .\tests\dashboard_smoke.cjs
