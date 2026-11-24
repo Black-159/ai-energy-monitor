@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+mqtt/mqtt.env
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.bak
+**/detector_state*
+**/ml_data/
+**/simulator_output/
+*.joblib
+*.pkl
+.pytest_cache/

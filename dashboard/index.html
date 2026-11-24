@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Enerji İzleme</title>
+
+  <style>
+    body {
+      margin: 0;
+      background: #edf2f7;
+      color: #183047;
+      font-family: "Segoe UI", sans-serif;
+    }
+
+    main {
+      max-width: 850px;
+      margin: 60px auto;
+      padding: 24px;
+    }
+
+    h1 { margin-bottom: 8px; }
+
+    .measurements {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      background: white;
+      margin: 28px 0;
+      padding: 24px;
+      gap: 24px;
+      border-top: 4px solid #176b91;
+    }
+
+    dt { color: #526779; }
+
+    dd {
+      margin: 10px 0 0;
+      font-size: 32px;
+      font-weight: 600;
+    }
+
+    button {
+      padding: 12px 20px;
+      background: #176b91;
+      color: white;
+      border: 0;
+      border-radius: 4px;
+      font: inherit;
+      cursor: pointer;
+    }
+
+    button:disabled { opacity: 0.6; }
+    button:focus-visible { outline: 3px solid #b76b00; }
+    #status { line-height: 1.6; }
+  </style>
+</head>
+
+<body>
+
+  <main>
+    <h1>Enerji İzleme</h1>
+    <p id="deviceLabel">Cihaz ayarı yükleniyor</p>
+    <p id="analysisNotice" role="status"></p>
+
+    <dl class="measurements">
+      <div>
+        <dt>Gerilim</dt>
+        <dd id="voltage">—</dd>
+      </div>
+      <div>
+        <dt>Akım</dt>
+        <dd id="current">—</dd>
+      </div>
+      <div>
+        <dt>Güç</dt>
+        <dd id="power">—</dd>
+      </div>
+      <div><dt>Güç faktörü</dt><dd id="power_factor">—</dd></div>
+      <div><dt>Enerji sayacı</dt><dd id="energy_wh">—</dd></div>
+      <div><dt>Frekans</dt><dd id="frequency_hz">—</dd></div>
+    </dl>
+    <p>Enerji sayacı cihaz veya simülasyon yeniden başladığında sıfırlanabilir.</p>
+
+    <p id="measuredTimestamp">Son ölçüm: —</p>
+    <p id="timestamp">Sunucuya kayıt: —</p>
+    <p id="status" role="status">Veriler bekleniyor.</p>
+        <p>
+      <label for="timeRange">Kayıt aralığı:</label>
+      <select id="timeRange">
+        <option value="">Tüm zamanlar</option>
+        <option value="1">Son 1 saat</option>
+        <option value="24">Son 24 saat</option>
+        <option value="168">Son 7 gün</option>
+      </select>
+    </p>
+    <button id="refresh" type="button">Verileri yenile</button>
+        <h2>Güç geçmişi</h2>
+    <p>Seçilen kayıt aralığındaki son 20 kaydın ölçüm zamanları · Güç: W</p>
+
+    <div style="position: relative; height: 320px;">
+      <canvas id="powerChart" aria-label="Güç geçmişi grafiği">
+        Güç grafiği için JavaScript gereklidir.
+      </canvas>
+    </div>
+
+    <p id="chartStatus" role="status"></p>
+    <section id="alarmSection" hidden>
+      <h2>Son tamamlanan alarmlar</h2>
+      <p id="alarmStatus" role="status"></p>
+      <ul id="alarmList"></ul>
+    </section>
+  </main>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+  
+  <script>
+    const status = document.getElementById("status");
+    const button = document.getElementById("refresh");
+
+    const formatter = new Intl.NumberFormat("tr-TR", {
+      maximumFractionDigits: 2
+    });
+    let powerChart = null;
+
+    function updateChart(measurements) {
+      const chartStatus = document.getElementById("chartStatus");
+
+      if (typeof Chart === "undefined") {
+        chartStatus.textContent =
+          "Grafik kütüphanesi yüklenemedi. İnternet bağlantısını kontrol et.";
+        return;
+      }
+
+      const points = measurements
+        .filter(item => item.measured_at !== null)
+        .map(item => ({
+          x: new Date(item.measured_at).getTime(),
+          y: item.power
+        }))
+        .filter(point =>
+          Number.isFinite(point.x) && Number.isFinite(point.y)
+        )
+        .sort((a, b) => a.x - b.x);
+
+      if (powerChart === null) {
+        powerChart = new Chart(
+          document.getElementById("powerChart"),
+          {
+            type: "line",
+            data: {
+              datasets: [{
+                label: "Güç (W)",
+                data: points,
+                borderColor: "#176b91",
+                backgroundColor: "#176b91",
+                borderWidth: 2,
+                pointRadius: 4,
+                tension: 0,
+                spanGaps: 60000
+              }]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              animation: false,
+              scales: {
+                x: {
+                  type: "linear",
+                  title: {
+                    display: true,
+                    text: "Ölçüm zamanı"
+                  },
+                  ticks: {
+                    maxTicksLimit: 5,
+                    callback: value =>
+                      new Date(value).toLocaleString("tr-TR")
+                  }
+                },
+                y: {
+                  beginAtZero: true,
+                  title: {
+                    display: true,
+                    text: "Güç (W)"
+                  }
+                }
+              },
+              plugins: {
+                tooltip: {
+                  callbacks: {
+                    title: items =>
+                      new Date(items[0].parsed.x).toLocaleString("tr-TR"),
+                    label: item =>
+                      `Güç: ${formatter.format(item.parsed.y)} W`
+                  }
+                }
+              }
+            }
+          }
+        );
+      } else {
+        powerChart.data.datasets[0].data = points;
+        powerChart.update();
+      }
+
+      chartStatus.textContent = points.length === 0
+        ? "Gösterilecek kayıt yok."
+        : `${points.length} kayıt gösteriliyor. 1 dakikadan uzun boşluklar çizgiyle birleştirilmez.`;
+    }
+    
+    async function loadMeasurement() {
+      if (button.disabled) {
+        return;
+      }
+
+      button.disabled = true;
+      status.textContent = "Veriler okunuyor...";
+
+      try {
+        const hours = document.getElementById("timeRange").value;
+
+        const monitorConfig = await fetch("/api/config", {cache: "no-store", signal: AbortSignal.timeout(10000)}).then(r => { if (!r.ok) throw new Error("Ayar okunamadı"); return r.json(); });
+        document.getElementById("deviceLabel").textContent = `Cihaz: ${monitorConfig.device_id} · ${monitorConfig.label}`;
+        document.getElementById("deviceLabel").textContent += monitorConfig.source === "simulator" ? " · Simülasyon" : " · Cihaz ölçümleri";
+        document.getElementById("alarmSection").hidden = !monitorConfig.ai_ready;
+        document.getElementById("analysisNotice").textContent = monitorConfig.mode === "ac"
+          ? "AC modeli henüz eğitilmedi. DC modeli AC ölçümlerinde çalıştırılmaz."
+          : "5 V DC simülasyon deneyi. Model yalnızca bu deney için değerlendirilmiştir.";
+        if (monitorConfig.ai_ready) loadAlarms();
+        const params = new URLSearchParams({
+          limit: "20",
+          device_id: monitorConfig.device_id,
+          source: monitorConfig.source
+        });
+
+        if (hours !== "") {
+          params.set("hours", hours);
+        }
+
+        const response = await fetch(
+          `/api/veriler?${params.toString()}`,
+          { cache: "no-store", signal: AbortSignal.timeout(10000) }
+        );
+
+        if (!response.ok) {
+          throw new Error(`API hata döndürdü: ${response.status}`);
+        }
+
+        const measurements = await response.json();
+        updateChart(measurements);
+
+        if (measurements.length === 0) {
+          for (const id of ["voltage", "current", "power", "power_factor", "energy_wh", "frequency_hz"]) {
+            document.getElementById(id).textContent = "—";
+          }
+          document.getElementById("measuredTimestamp").textContent =
+            "Son ölçüm: —";
+
+          document.getElementById("timestamp").textContent =
+            "Sunucuya kayıt: —";
+          status.textContent = "Bu cihaz için kayıt bulunamadı.";
+          return;
+        }
+
+        const latest = measurements[0];
+
+        for (const [field, unit] of [
+          ["voltage", "V"],
+          ["current", "A"],
+          ["power", "W"],
+          ["power_factor", ""],
+          ["energy_wh", "Wh"],
+          ["frequency_hz", "Hz"]
+        ]) {
+          document.getElementById(field).textContent =
+            latest[field] == null ? "—" : `${formatter.format(latest[field])} ${unit}`.trim();
+        }
+
+        const recordedAt = new Date(latest.created_at);
+
+        const measuredAt = latest.measured_at
+          ? new Date(latest.measured_at)
+          : null;
+
+        document.getElementById("timestamp").textContent =
+          `Sunucuya kayıt: ${recordedAt.toLocaleString("tr-TR")}`;
+
+        document.getElementById("measuredTimestamp").textContent =
+          measuredAt
+            ? `Son ölçüm: ${measuredAt.toLocaleString("tr-TR")}`
+            : "Son ölçüm: Bu kayıtta ölçüm zamanı bulunmuyor.";
+
+        if (measuredAt === null) {
+          status.textContent =
+            "Ölçüm zamanı olmadığı için verinin güncelliği belirlenemiyor.";
+        } else {
+          const ageSeconds = (Date.now() - measuredAt.getTime()) / 1000;
+
+          if (ageSeconds < -60) {
+            status.textContent =
+              "Ölçüm zamanı gelecekte görünüyor. Cihaz saatini kontrol edin.";
+          } else if (ageSeconds > 60) {
+            status.textContent =
+              "Son ölçüm 1 dakikadan eski. Yeni ölçüm gelmiyor olabilir.";
+          } else {
+            status.textContent =
+              "Son ölçüm son 1 dakika içinde üretilmiş.";
+          }
+        }
+
+      } catch (error) {
+        status.textContent =
+          `Veriler yenilenemedi. Görünen değerler güncel olmayabilir. ${error.message}`;
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    button.addEventListener("click", loadMeasurement);
+
+    document.getElementById("timeRange").addEventListener(
+      "change",
+      loadMeasurement
+    );
+
+    loadMeasurement();
+    setInterval(() => {
+      if (!document.hidden) {
+        loadMeasurement();
+      }
+    }, 5000);   
+    let loadingAlarms = false;
+
+    async function loadAlarms() {
+      if (loadingAlarms || document.getElementById("alarmSection").hidden) return;
+      loadingAlarms = true;
+
+      const status = document.getElementById("alarmStatus");
+      const list = document.getElementById("alarmList");
+
+      try {
+        const response = await fetch("/api/analiz/alarmlar", {
+          cache: "no-store",
+          signal: AbortSignal.timeout(10000)
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+        const alarms = await response.json();
+        list.replaceChildren();
+
+        for (const alarm of alarms) {
+          const start = new Date(alarm.started_at);
+          const end = new Date(alarm.ended_at);
+          const seconds = (end - start) / 1000;
+          const kind = alarm.alarm_type === "ai" ? "AI sapması" : "Güç eşiği";
+
+          const item = document.createElement("li");
+          item.textContent =
+            `${kind} · ${start.toLocaleString("tr-TR")} · ` +
+            `${formatter.format(seconds)} sn · Başlangıç: ` +
+            `${formatter.format(alarm.start_power)} W`;
+          list.appendChild(item);
+        }
+
+        status.textContent = alarms.length ? "" : "Henüz tamamlanan alarm yok.";
+      } catch {
+        status.textContent = "Alarmlar yenilenemedi. Liste güncel olmayabilir.";
+      } finally {
+        loadingAlarms = false;
+      }
+    }
+
+    setInterval(() => {
+      if (!document.hidden) loadAlarms();
+    }, 10000);
+  </script>
+</body>
+</html>
