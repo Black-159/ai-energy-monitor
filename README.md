@@ -1,77 +1,129 @@
-# AI destekli AC enerji izleme â€” geliÅŸtirme sÃ¼rÃ¼mÃ¼
+# Yapay Zekâ Destekli Akıllı Enerji İzleme Sistemi
 
-230 V cihaz Ã¶lÃ§Ã¼mleri iÃ§in MQTT â†’ FastAPI â†’ Supabase â†’ web paneli altyapÄ±sÄ±.
-AÃ§ma-kapama/rÃ¶le yoktur. GerÃ§ek donanÄ±m henÃ¼z seÃ§ilmedi ve test edilmedi.
-Bu sÃ¼rÃ¼m AC veri sÃ¶zleÅŸmesini hazÄ±rlar; eski 5 V modelinin doÄŸruluÄŸunu AC iÃ§in iddia etmez.
+230 V AC yüklerin ölçümlerini toplamak, tüketim geçmişini göstermek ve olağan dışı davranışları incelemek için geliştirilen IoT projesi.
 
-## Windows kurulumu
+**Mevcut aşama:** sahte AC ölçümleriyle yerel geliştirme. Gerçek ölçüm donanımı henüz bağlanmadı. Sistem röle veya priz açma/kapatma işlevi içermez.
 
-```powershell
-python -m venv .venv
-& .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-if (!(Test-Path .env)) { Copy-Item .env.example .env }
-if (!(Test-Path mqtt/mqtt.env)) { Copy-Item mqtt/mqtt.env.example mqtt/mqtt.env }
+## Nasıl çalışır?
+
+```text
+AC simülatörü → MQTT broker → Subscriber → Kalıcı SQLite kuyruğu
+                                                ↓
+                                             FastAPI
+                                                ↓
+                                             Supabase
+                                                ↓
+                                             Web paneli
+
+Supabase ölçümleri → Deneysel AC dedektörü → Tamamlanan simülasyon alarmları
 ```
 
-.env iÃ§inde kendi Supabase projenin backend anahtarÄ±nÄ± yerel olarak ayarla. AnahtarÄ± paylaÅŸma.
-VeritabanÄ±nda Ã¶nce database/000_base.sql, sonra database/001_ac_fields.sql Ã§alÄ±ÅŸtÄ±r.
-Var olan tabloda yeni alanlar eklenir; eski veri silinmez. Eski projenin id sÃ¼tunu bigint olmalÄ±dÄ±r.
-MQTT topic iÃ§indeki CHANGE-ME yerine benzersiz rastgele kimlik yaz.
+Donanım seçildiğinde simülatör yerine cihazın ölçümlerini ortak JSON biçimine çeviren adaptör hazırlanacaktır.
+
+## Özellikler
+
+- Gerilim (V), akım (A), aktif güç (W), güç faktörü, enerji (Wh) ve frekans (Hz).
+- Son ölçüm, güç geçmişi, kayıt aralığı filtresi ve güncellik uyarısı.
+- Ölçüm zamanı ve sunucuya kayıt zamanının ayrı gösterilmesi.
+- Diske yazılan ölçüm kuyruğu ve sırası korunan HTTP tekrarları.
+- Aynı UUID ile gelen tekrarların kayıt içeriğiyle doğrulanması.
+- Bağlantı, bekleyen/inceleme gereken kayıt ve analiz durumu göstergeleri.
+- Yalnızca simülatörde, açıkça etkinleştirilen deneysel AC analizi.
+- Eski 5 V DC deneylerinin ve alarmlarının AC'den ayrılması.
+
+## Yapay zekâ durumu
+
+Isolation Forest, normal 45–55 W **sentetik AC yükü** için eğitildi. Eğitim, normal eşik ayarı ve test koşuları ayrıdır. Kural + AI, üç senaryodaki 12 olayın her birinde en az bir tespit üretti; ayrıca 4 yeni yanlış alarm verdi. Olay boyunca tespit kesintili olabilir; bu sonuç yüzde 100 doğruluk anlamına gelmez.
+
+[Model değerlendirme raporu](docs/ac_model_report.md)
+
+Canlı AC analizi varsayılan olarak kapalıdır. `AC_SIMULATION_AI=true` yalnızca `ac-demo-01 / simulator / ac` profiline izin verir. **Gerçek cihaz verisi için bu model etkinleşmez.**
+
+## Kullanılan teknolojiler
+
+Python 3.13, FastAPI, Supabase/PostgreSQL, Paho MQTT, SQLite, scikit-learn, HTML/CSS/JavaScript ve Chart.js.
+
+## Kurulum
 
 ```powershell
+git clone https://github.com/Black-159/ai-energy-monitor.git
+cd ai-energy-monitor
+python -m venv .venv
+& .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
+if (!(Test-Path .\mqtt\mqtt.env)) { Copy-Item .\mqtt\mqtt.env.example .\mqtt\mqtt.env }
+```
+
+Backend `.env` dosyasına kendi Supabase URL ve yalnız sunucuda tutulan yetkili anahtarını ekle. AC başlangıç ayarları:
+
+```dotenv
+MONITOR_MODE=ac
+MONITOR_DEVICE_ID=ac-demo-01
+MONITOR_SOURCE=simulator
+AC_SIMULATION_AI=false
+```
+
+`mqtt/mqtt.env` içinde broker/API adresi, `DEVICE_ID=ac-demo-01` ve benzersiz topic ayarlanır. Örnek topic'teki `CHANGE-ME` değiştirilmelidir. Publisher ve subscriber aynı topic'i kullanır. Ortam değişkenleri dosyadan önceliklidir. Gizli ayarları paylaşma veya Git'e ekleme.
+
+### Veritabanı
+
+- Boş yeni veritabanı: `database/000_base.sql`, ardından `001_ac_fields.sql`.
+- Mevcut ölçüm tabloları: yalnızca `001_ac_fields.sql`.
+- Deneysel AC alarmları: ayrıca `002_ac_simulation_events.sql`.
+
+SQL dosyaları Supabase SQL Editor'da çalıştırılır. `000_base.sql` mevcut tabloları görünce işlemi durdurur. DC alarm tablosu AC alarm tablosundan ayrıdır.
+
+## Çalıştırma
+
+Proje kökünde ayrı terminaller aç:
+
+```powershell
+# API
 & .\.venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-Panel: http://127.0.0.1:8000/ â€” API: /docs.
-AyrÄ± terminalde subscriber: `.\.venv\Scripts\python.exe mqtt/subscriber.py`.
-Sentetik AC yayÄ±n: `.\.venv\Scripts\python.exe mqtt/publisher_ac.py`.
-30 sahte kayÄ±t Ã¼retir. VarsayÄ±lan test broker ÅŸifresiz ve herkese aÃ§Ä±ktÄ±r; yalnÄ±zca sahte veriye uygundur.
-AC demo yayÄ±ncÄ±sÄ± ÅŸu anda yalnÄ±zca anonim TCP test broker iÃ§indir. TLS/hesaplÄ± broker iÃ§in yayÄ±ncÄ± uyarlanmalÄ±dÄ±r.
-GerÃ§ek tÃ¼ketimi public broker'a gÃ¶ndermeden Ã¶nce Ã¶zel broker ve TLS yapÄ±landÄ±rÄ±lmalÄ±.
-API auth iÃ§ermez; internete aÃ§Ä±lmamalÄ±dÄ±r. Backend secret yalnÄ±zca gÃ¼venilen sunucuda tutulmalÄ±dÄ±r.
+```powershell
+# MQTT köprüsü
+& .\.venv\Scripts\python.exe .\mqtt\subscriber.py
+```
 
-## Ã–lÃ§Ã¼m sÃ¶zleÅŸmesi
+```powershell
+# Üç sahte AC ölçümü
+& .\.venv\Scripts\python.exe .\mqtt\publisher_ac.py --count 3 --interval 2
+```
 
-voltage V RMS, current A RMS, power aktif W, energy_wh Wh, frequency_hz Hz,
-power_factor 0..1, measured_at saat dilimli ISO zaman, measurement_id UUID, source simulator/device.
-AC power sensÃ¶rden okunur; V*I gÃ¶rÃ¼nÃ¼r gÃ¼Ã§tÃ¼r. PF=1 olmadÄ±ÄŸÄ±nda aktif gÃ¼ce eÅŸit deÄŸildir.
-energy_wh sayaÃ§/simÃ¼lasyon koÅŸusu toplamÄ±dÄ±r; cihaz resetinde sÄ±fÄ±rlanabilir.
-PZEM/Shelly adaptÃ¶rÃ¼ henÃ¼z yazÄ±lmadÄ±. DonanÄ±m seÃ§imine gÃ¶re birim dÃ¶nÃ¼ÅŸÃ¼mleri doÄŸrulanacak.
+Panel: http://127.0.0.1:8000/ · API dokümantasyonu: http://127.0.0.1:8000/docs
 
-## AI durumu
+**Canlı simülasyon analizi, kuyruk inceleme ve bağlantı kopması testi:** [Adım adım kurulum](docs/PARCA_ONCESI_KURULUM.md).
 
-analysis altÄ±ndaki mevcut deneyler 5 V DC araÅŸtÄ±rmasÄ±dÄ±r. live_detector AC iÃ§in varsayÄ±lan olarak engellenmiÅŸtir.
-Model yÃ¼kÃ¼ tanÄ±yan normal AC verisiyle eÄŸitilmeden AC'de kullanÄ±lmayacak; 1.3 W sÄ±nÄ±rÄ± AC'ye taÅŸÄ±nmadÄ±.
-AC modeli, versiyonlama, uygun eÅŸik ve cihaz bazlÄ± checkpoint sonraki aÅŸamadÄ±r.
+## Ölçüm sözleşmesi
+
+Zorunlu HTTP alanları: `device_id`, `voltage`, `current`, `power`.
+MQTT ayrıca `measured_at` (saat dilimli ISO tarih), `measurement_id` (UUID) ve `source` (`simulator` / `device`) ister.
+İsteğe bağlı AC alanları: `power_factor`, `energy_wh`, `frequency_hz`. AC analizi güç faktörü ve geçerli ölçüm kimliği/zamanı ister.
+
+Sayısal alanlar gerçek JSON sayısı olmalıdır; metin sayılar, true, NaN/Infinity kabul edilmez. AC'de V×I görünür güçtür; aktif güç yerine otomatik kullanılmaz. Enerji sayacı cihaz/simülasyon yeniden başlayınca sıfırlanabilir.
 
 ## Kontroller
 
 ```powershell
 & .\.venv\Scripts\python.exe -B -m unittest discover -s tests -v
+node .\tests\dashboard_smoke.cjs
 ```
 
-## TakÄ±m Ã§alÄ±ÅŸmasÄ±
+Otomatik testler gerçek Supabase'e yazmaz. Python testleri veri doğrulama, yeniden başlatma, tekrar gönderim, API ve analiz akışını; Node kontrolü panel JavaScript'ini sahte ekran ve HTTP verisiyle sınar. Görsel tarayıcı ve gerçek donanım doğrulamasının yerine geçmez.
 
-.env ve mqtt/mqtt.env ekip arkadaÅŸÄ±na gÃ¶nderilmez; herkes Ã¶rnek dosyadan kendi ayarÄ±nÄ± oluÅŸturur.
-Ã–zellik branch'i aÃ§ â†’ kÃ¼Ã§Ã¼k commit â†’ pull request â†’ inceleme.
-GerÃ§ek donanÄ±mdan veri alÄ±mÄ±, gÃ¼venlik/eriÅŸim kontrolÃ¼ ve AC model eÄŸitimi ayrÄ± gÃ¶revlerdir.
-230 V baÄŸlantÄ± ÅŸemasÄ± bu depoda yoktur; montaj ve muhafaza yetkin kiÅŸi kontrolÃ¼ gerektirir.
+## Güvenlik ve sınırlar
 
-## Mevcut bilgisayardaki AC geçişi
+Public broker yalnızca sahte veri içindir. Benzersiz topic erişim yetkisi sağlamaz. Gerçek tüketim için özel broker, TLS, cihaz yetkileri ve uygun muhafaza/elektriksel kurulum gerekir. MQTT istemcileri TLS ve kullanıcı adı/parola ayarlarını destekler.
 
-Aktif klasör: `C:\Users\alper\OneDrive\Masaüstü\iot`.
-Yerel `.env`: MONITOR_MODE=ac, MONITOR_DEVICE_ID=ac-demo-01, MONITOR_SOURCE=simulator.
-Yerel `mqtt/mqtt.env`: DEVICE_ID=ac-demo-01; topic de bu cihazı içermeli.
-Ortam değişkenleri dosya ayarlarının önüne geçer; eski `$env:DEVICE_ID` değerini kaldır veya aynı kimliğe ayarla.
-API ve subscriber eski süreçlerde yeni ayarları almaz; Ctrl+C ile durdurup yeniden başlat.
-Eski Supabase satırları ve DC checkpoint dosyası korunur; AC panelinde eski DC kayıtları gösterilmez.
+API kimlik doğrulaması içermez ve yalnızca yerelde çalıştırılmalıdır. İnternete açılmadan önce erişim kontrolü gerekir. Broker onayı Supabase kaydı değildir; kalıcı kuyruk ağ kesintilerine dayanımı artırır ancak disk arızası, QoS0 veya broker'ın sildiği oturumlar için kayıpsızlık garantisi vermez.
 
-DC araştırmasına dönmek için API `.env` içinde MONITOR_MODE=dc, MONITOR_DEVICE_ID=sim-dc-01,
-MONITOR_SOURCE=simulator ayarla, API'yi yeniden başlat. DC yayınında MQTT cihaz/topic kimliğini de sim-dc-01 yap.
-Dedektör için ayrıca ENABLE_LEGACY_DC_DETECTOR=1 gerekir. API AC modundayken eski dedektörlerin
-analiz okuması ve alarm yazması sunucuda engellenir. AC modeli hazır olana kadar AC alarmı oluşturulmaz.
+Aktif alarmlar panelde süreç durumundan gösterilir; veritabanına tamamlandıklarında yazılır. Ölçüm boşluğu aktif alarmı tamamlanmış gibi kaydetmez; kesinti sayacı artar. Ayrıntılar kurulum belgesindedir.
 
-POST JSON sayısal alanları gerçek JSON sayısı olmalı; `"230"`, true, NaN/Infinity reddedilir.
-Dört alanlı eski sayısal HTTP payload kabul edilir; MQTT zaman, UUID ve kaynak da ister.
-AC testi: API → subscriber → `mqtt/publisher_ac.py --count 3 --interval 2`.
-Önce SQL geçişini uygula; yeni sütunlar yoksa AC POST 502 döner.
+## Takım çalışması ve sonraki aşama
+
+Her geliştirici kendi yerel ayar dosyalarını oluşturur. Özellikler ayrı branch ve pull request ile birleştirilir. `runtime/`, eğitim çıktıları, şifreler ve sanal ortam Git dışında tutulur.
+
+Donanım seçimi, cihaz adaptörü, referansla gerçek ölçüm doğrulaması ve gerçek yük verisiyle bağımsız AI eğitimi sonraki aşamadır. Bu proje elektriksel koruma cihazı değildir.

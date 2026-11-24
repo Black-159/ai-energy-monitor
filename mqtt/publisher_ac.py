@@ -10,9 +10,13 @@ import paho.mqtt.client as mqtt
 from config import BROKER, PORT, TOPIC, DEVICE_ID, make_client
 
 
-def run(count=30, interval=1):
+def run(count=30, interval=1, scenario="normal"):
     if DEVICE_ID == "sim-dc-01":
         raise ValueError("AC yayını için sim-dc-01 kullanılamaz. DEVICE_ID=ac-demo-01 ayarla.")
+    if scenario not in ("normal","demo","pf"):
+        raise ValueError("Unknown simulation scenario")
+    if scenario != "normal" and interval != 1:
+        raise ValueError("AI replay scenarios require interval=1")
     if count < 1 or interval <= 0:
         raise ValueError("count >= 1 ve interval > 0 olmalı")
     client = make_client("ac-pub")  # TLS ve hesap ayarları subscriber ile aynıdır.
@@ -40,6 +44,9 @@ def run(count=30, interval=1):
             voltage = round(rng.uniform(225, 235), 2)
             pf = .8
             power = round(rng.uniform(45, 55), 2)
+            if scenario == "demo" and 15 <= index < 40: power = round(power + 8, 2)
+            if scenario == "pf" and 15 <= index < 40: pf = .5
+            if scenario != "normal" and 50 <= index < 55: power = 100.0
             previous_power = power
             row = dict(device_id=DEVICE_ID, voltage=voltage, current=round(power/(voltage*pf), 4),
                        power=power, power_factor=pf, energy_wh=round(energy, 6), frequency_hz=50,
@@ -62,9 +69,10 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--count", type=int, default=30)
     parser.add_argument("--interval", type=float, default=1)
+    parser.add_argument("--scenario", choices=("normal","demo","pf"), default="normal")
     args = parser.parse_args()
     try:
-        run(args.count, args.interval)
+        run(args.count, args.interval, args.scenario)
     except KeyboardInterrupt:
         print("Yayın durduruldu.")
 

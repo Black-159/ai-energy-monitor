@@ -13,3 +13,11 @@ __pycache__/
 *.joblib
 *.pkl
 .pytest_cache/
+
+analysis/ac_artifacts/
+
+runtime/
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm

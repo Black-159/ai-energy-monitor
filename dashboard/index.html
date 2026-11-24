@@ -61,6 +61,8 @@
     <h1>Enerji İzleme</h1>
     <p id="deviceLabel">Cihaz ayarı yükleniyor</p>
     <p id="analysisNotice" role="status"></p>
+    <p id="connectionStatus" role="status">Bağlantı durumu kontrol ediliyor.</p>
+    <p id="liveAlarmStatus" role="status"></p>
 
     <dl class="measurements">
       <div>
@@ -120,6 +122,7 @@
       maximumFractionDigits: 2
     });
     let powerChart = null;
+    let alarmEndpoint = "/api/analiz/alarmlar";
 
     function updateChart(measurements) {
       const chartStatus = document.getElementById("chartStatus");
@@ -221,8 +224,9 @@
         document.getElementById("deviceLabel").textContent = `Cihaz: ${monitorConfig.device_id} · ${monitorConfig.label}`;
         document.getElementById("deviceLabel").textContent += monitorConfig.source === "simulator" ? " · Simülasyon" : " · Cihaz ölçümleri";
         document.getElementById("alarmSection").hidden = !monitorConfig.ai_ready;
+        alarmEndpoint = monitorConfig.alarm_endpoint || "/api/analiz/alarmlar";
         document.getElementById("analysisNotice").textContent = monitorConfig.mode === "ac"
-          ? "AC modeli henüz eğitilmedi. DC modeli AC ölçümlerinde çalıştırılmaz."
+          ? (monitorConfig.ac_simulation_ai ? "Deneysel AC simülasyon analizi açık. Yanlış alarm üretebilir; gerçek cihaz modeli değildir." : "AC simülasyon modeli eğitildi. Canlı analiz henüz etkin değil; gerçek cihaz için doğrulanmadı.")
           : "5 V DC simülasyon deneyi. Model yalnızca bu deney için değerlendirilmiştir.";
         if (monitorConfig.ai_ready) loadAlarms();
         const params = new URLSearchParams({
@@ -327,6 +331,35 @@
         loadMeasurement();
       }
     }, 5000);   
+    let loadingHealth = false;
+    async function loadHealth() {
+      if (loadingHealth) return;
+      loadingHealth = true;
+      try {
+        const response = await fetch("/api/health", {cache:"no-store", signal:AbortSignal.timeout(12000)});
+        if (!response.ok) throw new Error("health");
+        const health = await response.json();
+        const sub = health.subscriber;
+        const queue = sub.queue || {pending:0, dead:0};
+        const online = sub.status !== "stopped" && sub.status !== "offline" && sub.broker_connected && sub.subscribed && sub.worker_alive;
+        document.getElementById("connectionStatus").textContent =
+          `API: çalışıyor · Veritabanı: ${health.database === "online" ? "bağlı" : "erişilemiyor"} · MQTT köprüsü: ${online ? "bağlı" : "bağlı değil"} · Bekleyen ölçüm: ${queue.pending} · İnceleme gereken: ${queue.dead}`;
+        const detector = health.ac_detector;
+        const active = detector.status === "running" ? detector.active : null;
+        document.getElementById("liveAlarmStatus").textContent = active
+          ? `Aktif deneysel alarm: ${active.alarm_type === "ai" ? "AI sapması" : "güç eşiği"} · ${new Date(active.started_at).toLocaleString("tr-TR")}`
+          : `AC analiz süreci: ${detector.status === "running" ? "çalışıyor, aktif alarm yok" : detector.status === "api_unavailable" ? "API bekleniyor" : "çalışmıyor"}`;
+        if (detector.interrupted || detector.invalid_rows) {
+          document.getElementById("liveAlarmStatus").textContent += ` · Kesilen alarm: ${detector.interrupted || 0} · Eksik/geç kayıt: ${detector.invalid_rows || 0}`;
+        }
+        if (sub.terminal_error) document.getElementById("connectionStatus").textContent += " · Köprü hatası: yeniden başlatmadan önce disk/kuyruk durumunu kontrol et.";
+      } catch {
+        document.getElementById("connectionStatus").textContent = "Bağlantı bilgisi alınamadı. Görünen değerler güncel olmayabilir.";
+        document.getElementById("liveAlarmStatus").textContent = "Analiz durumu bilinmiyor.";
+      } finally { loadingHealth = false; }
+    }
+    loadHealth();
+    setInterval(() => {if (!document.hidden) loadHealth();}, 10000);
     let loadingAlarms = false;
 
     async function loadAlarms() {
@@ -337,7 +370,7 @@
       const list = document.getElementById("alarmList");
 
       try {
-        const response = await fetch("/api/analiz/alarmlar", {
+        const response = await fetch(alarmEndpoint, {
           cache: "no-store",
           signal: AbortSignal.timeout(10000)
         });

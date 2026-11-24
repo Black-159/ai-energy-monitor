@@ -15,3 +15,5 @@ if MODE == "ac" and DEVICE_ID == "sim-dc-01":
 
 if MODE == "dc" and (DEVICE_ID != "sim-dc-01" or SOURCE != "simulator"):
     raise ValueError("DC modu yalnızca sim-dc-01 / simulator araştırma profilini destekliyor.")
+
+AC_SIMULATION_AI = os.getenv("AC_SIMULATION_AI", "false").lower() == "true"

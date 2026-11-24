@@ -32,6 +32,9 @@ class ReadApiTests(unittest.TestCase):
             "SUPABASE_URL": "https://example.supabase.co", "SUPABASE_KEY": "test-only-key"
         }), patch("supabase.create_client", return_value=database):
             spec.loader.exec_module(self.module)
+        # Keep tests independent of the user's selected local runtime profile.
+        self.module.MODE="ac";self.module.DEVICE_ID="ac-demo-01";self.module.SOURCE="simulator"
+        self.module.AC_SIMULATION_AI=False
         self.client = TestClient(self.module.app)
 
     def tearDown(self):

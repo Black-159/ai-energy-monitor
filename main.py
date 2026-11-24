@@ -2,7 +2,7 @@ import os
 import httpx
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from postgrest.exceptions import APIError
 from fastapi import FastAPI, Query, HTTPException
 from pydantic import BaseModel, AwareDatetime
@@ -10,7 +10,9 @@ from typing import Literal
 from uuid import UUID
 from supabase import create_client, Client
 from measurement_schema import Measurement
-from settings import DEVICE_ID, SOURCE, MODE
+from settings import DEVICE_ID, SOURCE, MODE, AC_SIMULATION_AI
+from ac_api import register_ac_routes
+from ac_contract import model_info
 
 
 app = FastAPI(title="IoT Enerji Backend")
@@ -35,6 +37,15 @@ async def add_measurement(data: Measurement):
 
     except APIError as error:
         if error.code == "23505":
+            if data.measurement_id is not None:
+                try:
+                    existing = supabase.table("energy_measurements").select("*").eq("measurement_id",str(data.measurement_id)).limit(1).execute().data
+                    if existing:
+                        stored = Measurement(**{k:v for k,v in existing[0].items() if k in Measurement.model_fields})
+                        if stored == data:
+                            return JSONResponse(status_code=409,content={"detail":"Ölçüm zaten kaydedildi.","duplicate":True,"measurement_id":str(data.measurement_id)})
+                except (APIError,httpx.RequestError,ValueError) as lookup_error:
+                    raise HTTPException(502,"Tekrar kaydı doğrulanamadı.") from lookup_error
             raise HTTPException(
                 status_code=409,
                 detail="Bu benzersiz kimlikle bir kayıt zaten mevcut."
@@ -187,6 +198,12 @@ def list_anomaly_events(limit: int = Query(default=10, ge=1, le=100)):
     return response.data
 @app.get("/api/config")
 def get_monitor_config():
-    return {"device_id": DEVICE_ID, "source": SOURCE, "mode": MODE,
-            "label": "230 V AC enerji izleme" if MODE == "ac" else "5 V DC deneyi",
-            "ai_ready": MODE == "dc" and DEVICE_ID == "sim-dc-01" and SOURCE == "simulator"}
+    info=model_info()
+    ac_ready=bool(MODE=="ac" and SOURCE=="simulator" and DEVICE_ID=="ac-demo-01" and AC_SIMULATION_AI and info)
+    return {"device_id":DEVICE_ID,"source":SOURCE,"mode":MODE,
+            "label":"230 V AC enerji izleme" if MODE=="ac" else "5 V DC deneyi",
+            "ai_ready":ac_ready or (MODE=="dc" and DEVICE_ID=="sim-dc-01" and SOURCE=="simulator"),
+            "ac_simulation_ai":ac_ready,"ac_model_id":info["model_id"] if ac_ready else None,
+            "alarm_endpoint":"/api/ac/alarmlar" if MODE=="ac" else "/api/analiz/alarmlar"}
+
+register_ac_routes(app,supabase,lambda:dict(mode=MODE,device_id=DEVICE_ID,source=SOURCE,enabled=AC_SIMULATION_AI))

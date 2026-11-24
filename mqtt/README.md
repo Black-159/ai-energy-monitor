@@ -14,6 +14,8 @@ benzersiz topic kimlik doğrulama sağlamaz. Gerçek cihaz için özel broker, T
 
 MESAJ ATLANDI: cihaz/JSON/zaman/UUID/kaynak ve sayısal değerleri kontrol et.
 POST HATA: API çalışıyor mu kontrol et. HTTP 502: API veritabanına ulaşamıyor veya şema eksik olabilir.
-HTTP 409: ölçüm UUID'si zaten kaydedilmiş. Yayın QoS1 olsa da HTTP kuyruğu kalıcı değildir;
-POST başarısızsa otomatik tekrar yoktur. Broker onayı veritabanı kaydını garanti etmez.
+HTTP 409: ölçüm UUID'si zaten kaydedilmiş. Yayın QoS1 olsa da HTTP kuyruğu runtime/ altında SQLite ile kalıcıdır;
+Ağ ve geçici HTTP hatalarında sırası korunan kalıcı tekrar yapılır. Kalıcı 4xx hatalar diskte incelemeye ayrılır. Broker onayı veritabanı kaydını garanti etmez.
 Eski publisher.py basit PF=1 sentetik deneydir; AC gösterimi için publisher_ac.py kullan.
+
+Güncel kopma testi ve kuyruk komutları: [Donanım öncesi kurulum](../docs/PARCA_ONCESI_KURULUM.md).
