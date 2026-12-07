@@ -6,7 +6,7 @@ import hashlib
 import sqlite3
 import threading
 import requests
-from config import BROKER, PORT, TOPIC, DEVICE_ID, API_URL, make_client
+from config import BROKER, PORT, TOPIC, DEVICE_ID, EXPECTED_SOURCE, API_URL, make_client
 from delivery import Outbox, deliver_once
 from runtime_support import RUNTIME, snapshot, process_lock
 
@@ -19,6 +19,8 @@ def parse_payload(raw):
         raise ValueError("Beklenmeyen cihaz")
     if data.measured_at is None or data.measurement_id is None or data.source is None:
         raise ValueError("MQTT mesajÄ±nda zaman, kimlik ve kaynak zorunlu")
+    if EXPECTED_SOURCE is not None and data.source != EXPECTED_SOURCE:
+        raise ValueError("Beklenmeyen kaynak: " + data.source)
     return data.model_dump(mode="json", exclude_none=True)
 
 

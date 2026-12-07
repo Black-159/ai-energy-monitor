@@ -177,6 +177,24 @@ Subscriber terminalinde `POST OK 200` görülmesi, API’nin kaydı başarılı 
 
 Programları durdurmak için ilgili terminalde `Ctrl+C` kullanın.
 
+### Gerçek 12 V DC fan profili
+
+ESP32 + INA219 ile ölçülen gerçek fan için `.env` ve `mqtt/mqtt.env` şöyle ayarlanır:
+
+```text
+# .env
+MONITOR_MODE=dc
+MONITOR_DEVICE_ID=dc-fan-01
+MONITOR_SOURCE=device
+
+# mqtt/mqtt.env
+MQTT_TOPIC=energy/<benzersiz-ad>/dc-fan-01/measurements
+DEVICE_ID=dc-fan-01
+EXPECTED_SOURCE=device
+```
+
+Panel `12 V DC fan · Cihaz ölçümleri` gösterir. Bu profilde AI alarmı kapalıdır; model fan verisiyle eğitilip doğrulanana kadar analiz uçları 503 döner. `sim-dc-01` yalnızca 5 V simülasyon deneyi için ayrılmıştır. Cihaz mesajında `measured_at` (saat dilimli ISO), `measurement_id` (UUID) ve `source="device"` zorunludur; akım ve güç negatif olamaz.
+
 ## Yapay Zekâ Çalışmaları
 
 Eski 5 V DC deneyleri `analysis` klasöründe korunur; bu model AC ölçümlerine uygulanmaz.

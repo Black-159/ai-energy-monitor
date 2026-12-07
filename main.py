@@ -10,7 +10,7 @@ from typing import Literal
 from uuid import UUID
 from supabase import create_client, Client
 from measurement_schema import Measurement
-from settings import DEVICE_ID, SOURCE, MODE, AC_SIMULATION_AI
+from settings import DEVICE_ID, SOURCE, MODE, AC_SIMULATION_AI, LEGACY_DC_DEVICE, validate_profile
 from ac_api import register_ac_routes
 from ac_contract import model_info
 
@@ -200,9 +200,15 @@ def list_anomaly_events(limit: int = Query(default=10, ge=1, le=100)):
 def get_monitor_config():
     info=model_info()
     ac_ready=bool(MODE=="ac" and SOURCE=="simulator" and DEVICE_ID=="ac-demo-01" and AC_SIMULATION_AI and info)
+    dc_simulation=MODE=="dc" and DEVICE_ID==LEGACY_DC_DEVICE and SOURCE=="simulator"
+    notice=None
+    if MODE=="dc":
+        # Gerçek DC cihazda AI alarmı, model o cihazın verisiyle eğitilip doğrulanana kadar kapalı.
+        notice=("5 V DC simülasyon deneyi. Model yalnızca bu deney için değerlendirilmiştir." if dc_simulation
+                else "Gerçek 12 V DC fan ölçümleri. AI alarmı kapalı: model bu fanın verisiyle henüz eğitilip doğrulanmadı.")
     return {"device_id":DEVICE_ID,"source":SOURCE,"mode":MODE,
-            "label":"230 V AC enerji izleme" if MODE=="ac" else "5 V DC deneyi",
-            "ai_ready":ac_ready or (MODE=="dc" and DEVICE_ID=="sim-dc-01" and SOURCE=="simulator"),
+            "label":validate_profile(MODE,DEVICE_ID,SOURCE),"notice":notice,
+            "ai_ready":ac_ready or dc_simulation,
             "ac_simulation_ai":ac_ready,"ac_model_id":info["model_id"] if ac_ready else None,
             "alarm_endpoint":"/api/ac/alarmlar" if MODE=="ac" else "/api/analiz/alarmlar"}
 

@@ -11,6 +11,10 @@ BROKER = os.getenv("MQTT_BROKER", "test.mosquitto.org")
 PORT = int(os.getenv("MQTT_PORT", "1883"))
 TOPIC = os.getenv("MQTT_TOPIC", "")
 DEVICE_ID = os.getenv("DEVICE_ID", "ac-demo-01")
+# İsteğe bağlı: ayarlanırsa abone yalnızca bu kaynaktan gelen ölçümleri kabul eder (gerçek cihaz için "device").
+EXPECTED_SOURCE = os.getenv("EXPECTED_SOURCE", "").strip() or None
+if EXPECTED_SOURCE not in (None, "simulator", "device"):
+    raise ValueError("EXPECTED_SOURCE boş, simulator veya device olmalı.")
 API_URL = os.getenv("API_URL", "http://127.0.0.1:8000/api/veri-ekle")
 
 

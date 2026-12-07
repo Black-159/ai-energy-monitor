@@ -19,4 +19,21 @@ async function check(acEnabled, source="simulator") {
   assert.equal(get("alarmSection").hidden,!acEnabled);
   assert.equal(calls.includes("/api/ac/alarmlar"),acEnabled);
 }
-(async()=>{await check(false);await check(true);await check(false,"device");console.log("Dashboard status and AC simulation gating passed");})().catch(error=>{console.error(error);process.exitCode=1});
+async function checkRealDcFan() {
+  const elements={},calls=[];
+  const get=id=>elements[id]??={textContent:"",value:"",disabled:false,hidden:id==="alarmSection",addEventListener(){},replaceChildren(){},appendChild(){}};
+  const config={device_id:"dc-fan-01",mode:"dc",source:"device",label:"12 V DC fan",notice:"Gerçek 12 V DC fan ölçümleri. AI alarmı kapalı: model bu fanın verisiyle henüz eğitilip doğrulanmadı.",ai_ready:false,ac_simulation_ai:false,alarm_endpoint:"/api/analiz/alarmlar"};
+  const context={console,Intl,Date,URLSearchParams,AbortSignal,setInterval(){},Chart:class {constructor(el,options){this.data=options.data}update(){}},
+    document:{hidden:false,getElementById:get,createElement:()=>({})},
+    fetch:async url=>{calls.push(url);return {ok:true,json:async()=>url==="/api/config"?config:url==="/api/health"?{database:"online",subscriber:{status:"running",broker_connected:true,subscribed:true,worker_alive:true,queue:{pending:0,dead:0}},ac_detector:{status:"offline"}}:[{device_id:"dc-fan-01",source:"device",voltage:11.92,current:.152,power:1.81,created_at:new Date().toISOString(),measured_at:new Date().toISOString()}]}}};
+  vm.runInNewContext(script,context);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(get("deviceLabel").textContent,/dc-fan-01 · 12 V DC fan · Cihaz ölçümleri/);
+  assert.match(get("analysisNotice").textContent,/AI alarmı kapalı/);
+  assert.match(get("power").textContent,/1,81/);
+  assert.equal(get("alarmSection").hidden,true);
+  assert.equal(get("liveAlarmStatus").textContent,"Canlı alarm analizi kapalı.");
+  assert.ok(calls.some(url=>url.startsWith("/api/veriler?")&&url.includes("device_id=dc-fan-01")&&url.includes("source=device")));
+  assert.ok(!calls.some(url=>url.startsWith("/api/analiz/")||url.startsWith("/api/ac/")));
+}
+(async()=>{await check(false);await check(true);await check(false,"device");await checkRealDcFan();console.log("Dashboard status, AC simulation gating and real 12 V DC fan profile passed");})().catch(error=>{console.error(error);process.exitCode=1});
