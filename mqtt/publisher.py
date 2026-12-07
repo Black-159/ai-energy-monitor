@@ -1,4 +1,4 @@
-"""Sahte Ã¶lÃ§Ã¼mleri MQTT'ye gÃ¶nderir; Supabase anahtarÄ± kullanmaz."""
+"""Sahte ölçümleri MQTT'ye gönderir; Supabase anahtarı kullanmaz."""
 import argparse
 import json
 import random
@@ -13,24 +13,24 @@ from config import BROKER, PORT, TOPIC, DEVICE_ID, make_client
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--count", type=int, default=0, help="0: sÃ¼rekli yayÄ±n")
+    parser.add_argument("--count", type=int, default=0, help="0: sürekli yayın")
     parser.add_argument("--interval", type=float, default=5)
     args = parser.parse_args()
     if args.count < 0 or args.interval <= 0:
-        parser.error("count >= 0 ve interval > 0 olmalÄ±")
+        parser.error("count >= 0 ve interval > 0 olmalı")
     if DEVICE_ID == "sim-dc-01":
         raise ValueError("Bu yayıncı 230 V örneği üretir; DC için replay_dc.py veya replay_ai_dc.py kullan.")
     connected = threading.Event()
     client = make_client("pub")
 
     def on_connect(client, userdata, flags, reason_code, properties):
-        print(f"MQTT baÄŸlantÄ± sonucu: {reason_code}", flush=True)
+        print(f"MQTT bağlantı sonucu: {reason_code}", flush=True)
         if not reason_code.is_failure:
             connected.set()
 
     def on_disconnect(client, userdata, flags, reason_code, properties):
         connected.clear()
-        print(f"MQTT baÄŸlantÄ±sÄ± kapandÄ±: {reason_code}", flush=True)
+        print(f"MQTT bağlantısı kapandı: {reason_code}", flush=True)
 
     client.on_connect = on_connect
     client.on_disconnect = on_disconnect
@@ -38,11 +38,11 @@ def main():
     client.loop_start()
     try:
         if not connected.wait(20):
-            raise RuntimeError("20 saniyede broker baÄŸlantÄ±sÄ± kurulamadÄ±.")
+            raise RuntimeError("20 saniyede broker bağlantısı kurulamadı.")
         sent = 0
         while args.count == 0 or sent < args.count:
             if not connected.wait(20):
-                raise RuntimeError("Broker baÄŸlantÄ±sÄ± geri gelmedi.")
+                raise RuntimeError("Broker bağlantısı geri gelmedi.")
             voltage = round(random.uniform(220, 240), 2)
             current = round(random.uniform(0.1, 5), 2)
             payload = {
@@ -56,10 +56,10 @@ def main():
             }
             result = client.publish(TOPIC, json.dumps(payload), qos=1, retain=False)
             if result.rc != mqtt.MQTT_ERR_SUCCESS:
-                raise RuntimeError(f"YayÄ±n baÅŸarÄ±sÄ±z: {result.rc}")
+                raise RuntimeError(f"Yayın başarısız: {result.rc}")
             result.wait_for_publish(timeout=10)
             if not result.is_published():
-                raise RuntimeError("Broker onayÄ± gelmedi; teslim durumu belirsiz.")
+                raise RuntimeError("Broker onayı gelmedi; teslim durumu belirsiz.")
             sent += 1
             print(f"YAYIN {sent}: {json.dumps(payload)}", flush=True)
             if args.count == 0 or sent < args.count:

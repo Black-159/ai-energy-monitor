@@ -37,3 +37,7 @@ SOURCE = os.getenv("MONITOR_SOURCE", "simulator")
 validate_profile(MODE, DEVICE_ID, SOURCE)
 
 AC_SIMULATION_AI = os.getenv("AC_SIMULATION_AI", "false").lower() == "true"
+
+DEVICE_STALE_SECONDS = int(os.getenv("DEVICE_STALE_SECONDS", "15"))
+if DEVICE_STALE_SECONDS < 1:
+    raise ValueError("DEVICE_STALE_SECONDS en az 1 olmalı.")

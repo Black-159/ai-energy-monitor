@@ -1,0 +1,41 @@
+name: Tests
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: iot_test
+          POSTGRES_PASSWORD: iot_test
+        options: >-
+          --health-cmd "pg_isready -U postgres -d iot_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: python -m pip install -r requirements.txt
+      - run: python -B -m unittest discover -s tests -v
+      - run: node tests/dashboard_smoke.cjs
+      - name: Verify SQL migration and summaries
+        shell: bash
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          cat database/000_base.sql database/001_ac_fields.sql \
+            database/002_ac_simulation_events.sql database/003_measurement_summary.sql \
+            database/003_measurement_summary.sql tests/measurement_summary.sql \
+            | docker exec -i "$POSTGRES_CONTAINER" psql -X -U postgres -d iot_test -v ON_ERROR_STOP=1

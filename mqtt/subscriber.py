@@ -13,12 +13,12 @@ from runtime_support import RUNTIME, snapshot, process_lock
 def parse_payload(raw):
     from measurement_schema import Measurement
     if len(raw) > 4096:
-        raise ValueError("Mesaj 4096 bayttan bÃ¼yÃ¼k")
+        raise ValueError("Mesaj 4096 bayttan büyük")
     data = Measurement.model_validate_json(raw)
     if data.device_id != DEVICE_ID:
         raise ValueError("Beklenmeyen cihaz")
     if data.measured_at is None or data.measurement_id is None or data.source is None:
-        raise ValueError("MQTT mesajÄ±nda zaman, kimlik ve kaynak zorunlu")
+        raise ValueError("MQTT mesajında zaman, kimlik ve kaynak zorunlu")
     if EXPECTED_SOURCE is not None and data.source != EXPECTED_SOURCE:
         raise ValueError("Beklenmeyen kaynak: " + data.source)
     return data.model_dump(mode="json", exclude_none=True)

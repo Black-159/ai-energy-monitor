@@ -78,18 +78,19 @@
         <dd id="power">—</dd>
       </div>
       <div><dt>Güç faktörü</dt><dd id="power_factor">—</dd></div>
-      <div><dt>Enerji sayacı</dt><dd id="energy_wh">—</dd></div>
+      <div><dt>Enerji sayacı</dt><dd><span id="energy_wh">-</span> <span id="rangeEnergy" role="status"></span></dd></div>
       <div><dt>Frekans</dt><dd id="frequency_hz">—</dd></div>
     </dl>
     <p>Enerji sayacı cihaz veya simülasyon yeniden başladığında sıfırlanabilir.</p>
 
     <p id="measuredTimestamp">Son ölçüm: —</p>
+    <p id="deviceFreshness" role="status"></p>
     <p id="timestamp">Sunucuya kayıt: —</p>
     <p id="status" role="status">Veriler bekleniyor.</p>
         <p>
       <label for="timeRange">Kayıt aralığı:</label>
       <select id="timeRange">
-        <option value="">Tüm zamanlar</option>
+        <option value="">Son kayıtlar</option>
         <option value="1">Son 1 saat</option>
         <option value="24">Son 24 saat</option>
         <option value="168">Son 7 gün</option>
@@ -97,8 +98,6 @@
     </p>
     <button id="refresh" type="button">Verileri yenile</button>
         <h2>Güç geçmişi</h2>
-    <p>Seçilen kayıt aralığındaki son 20 kaydın ölçüm zamanları · Güç: W</p>
-
     <div style="position: relative; height: 320px;">
       <canvas id="powerChart" aria-label="Güç geçmişi grafiği">
         Güç grafiği için JavaScript gereklidir.
@@ -106,6 +105,7 @@
     </div>
 
     <p id="chartStatus" role="status"></p>
+    <p id="chartWarning" role="status"></p>
     <section id="alarmSection" hidden>
       <h2>Son tamamlanan alarmlar</h2>
       <p id="alarmStatus" role="status"></p>
@@ -125,6 +125,8 @@
     let alarmEndpoint = "/api/analiz/alarmlar";
     let currentConfig = null;
     let lastHealth = null;
+    let lastMeasurementTime = null;
+    let lastHistoryRequest = null;
 
     function renderAnalysisStatus() {
       const element = document.getElementById("liveAlarmStatus");
@@ -144,7 +146,7 @@
       }
     }
 
-    function updateChart(measurements) {
+    function updateChart(measurements, bucketSeconds = null) {
       const chartStatus = document.getElementById("chartStatus");
 
       if (typeof Chart === "undefined") {
@@ -154,16 +156,22 @@
       }
 
       const points = measurements
-        .filter(item => item.measured_at !== null)
+        .filter(item => bucketSeconds !== null || item.measured_at != null)
         .map(item => ({
-          x: new Date(item.measured_at).getTime(),
-          y: item.power
+          x: new Date(bucketSeconds === null ? item.measured_at : item.bucket_start).getTime(),
+          y: bucketSeconds === null ? item.power : item.avg_power
         }))
         .filter(point =>
           Number.isFinite(point.x) && Number.isFinite(point.y)
         )
         .sort((a, b) => a.x - b.x);
 
+      const dataOptions = {
+        label: bucketSeconds === null ? "Güç (W)" : "Ortalama güç (W)",
+        data: points,
+        pointRadius: bucketSeconds === null ? 4 : 2,
+        spanGaps: (bucketSeconds ?? 60) * 1000
+      };
       if (powerChart === null) {
         powerChart = new Chart(
           document.getElementById("powerChart"),
@@ -171,14 +179,11 @@
             type: "line",
             data: {
               datasets: [{
-                label: "Güç (W)",
-                data: points,
+                ...dataOptions,
                 borderColor: "#176b91",
                 backgroundColor: "#176b91",
                 borderWidth: 2,
-                pointRadius: 4,
-                tension: 0,
-                spanGaps: 60000
+                tension: 0
               }]
             },
             options: {
@@ -212,7 +217,7 @@
                     title: items =>
                       new Date(items[0].parsed.x).toLocaleString("tr-TR"),
                     label: item =>
-                      `Güç: ${formatter.format(item.parsed.y)} W`
+                      `${item.dataset.label}: ${formatter.format(item.parsed.y)} W`
                   }
                 }
               }
@@ -220,26 +225,85 @@
           }
         );
       } else {
-        powerChart.data.datasets[0].data = points;
+        Object.assign(powerChart.data.datasets[0], dataOptions);
         powerChart.update();
       }
 
       chartStatus.textContent = points.length === 0
         ? "Gösterilecek kayıt yok."
-        : `${points.length} kayıt gösteriliyor. 1 dakikadan uzun boşluklar çizgiyle birleştirilmez.`;
+        : bucketSeconds === null
+          ? `${points.length} kayıt gösteriliyor. 1 dakikadan uzun boşluklar çizgiyle birleştirilmez.`
+          : `${points.length} ortalama · ${bucketSeconds / 60} dakikalık aralıklar.`;
     }
-    
-    async function loadMeasurement() {
+
+    function renderDeviceFreshness() {
+      const ageSeconds = lastMeasurementTime === null ? NaN : (Date.now() - lastMeasurementTime) / 1000;
+      const threshold = currentConfig?.stale_after_seconds ?? 15;
+      document.getElementById("deviceFreshness").textContent =
+        ageSeconds > threshold ? `Cihaz çevrimdışı olabilir · son veri ${Math.floor(ageSeconds)} sn önce` : "";
+    }
+
+    function fetchMeasurements(url) {
+      return fetch(url, { cache: "no-store", signal: AbortSignal.timeout(10000) });
+    }
+
+    async function loadHistory(params, hours) {
+      const chartStatus = document.getElementById("chartStatus");
+      const chartWarning = document.getElementById("chartWarning");
+      chartWarning.textContent = "";
+      try {
+        const response = await fetchMeasurements(`/api/veriler/ozet?${params}`);
+        if (response.status === 503) {
+          chartWarning.textContent = "Özet kullanılamıyor · seçilen aralıktaki son ham kayıtlar gösteriliyor.";
+          const fallback = await fetchMeasurements(`/api/veriler?${params}&limit=20`);
+          if (!fallback.ok) throw new Error(`HTTP ${fallback.status}`);
+          updateChart(await fallback.json());
+          return;
+        }
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const bucketSeconds = hours <= 1 ? 60 : hours <= 24 ? 300 : 900;
+        updateChart(await response.json(), bucketSeconds);
+      } catch {
+        if (powerChart !== null) {
+          powerChart.data.datasets[0].data = [];
+          powerChart.update();
+        }
+        chartWarning.textContent = "";
+        chartStatus.textContent = "Seçilen aralığın güç grafiği yüklenemedi.";
+      }
+    }
+
+    async function loadRangeEnergy(params) {
+      const element = document.getElementById("rangeEnergy");
+      try {
+        const response = await fetchMeasurements(`/api/ozet?${params}`);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const summary = await response.json();
+        if (summary.measurement_count === 0) {
+          element.textContent = "· Seçilen aralıkta ölçüm yok.";
+          return;
+        }
+
+        element.textContent = `· Seçilen aralık: ${formatter.format(summary.energy_wh)} Wh · ort ${formatter.format(summary.avg_power)} W · maks ${formatter.format(summary.max_power)} W`;
+        if (summary.cost_tl != null) {
+          element.textContent += ` · ≈ ${summary.cost_tl.toLocaleString("tr-TR", {maximumFractionDigits: 4})} TL`;
+        }
+      } catch {
+        element.textContent = "· Seçilen aralığın enerji özeti alınamadı.";
+      }
+    }
+
+    async function loadMeasurement(forceHistory = true) {
       if (button.disabled) {
         return;
       }
 
       button.disabled = true;
       status.textContent = "Veriler okunuyor...";
+      const range = document.getElementById("timeRange");
+      const hours = range.value;
 
       try {
-        const hours = document.getElementById("timeRange").value;
-
         const monitorConfig = await fetch("/api/config", {cache: "no-store", signal: AbortSignal.timeout(10000)}).then(r => { if (!r.ok) throw new Error("Ayar okunamadı"); return r.json(); });
         document.getElementById("deviceLabel").textContent = `Cihaz: ${monitorConfig.device_id} · ${monitorConfig.label}`;
         document.getElementById("deviceLabel").textContent += monitorConfig.source === "simulator" ? " · Simülasyon" : " · Cihaz ölçümleri";
@@ -252,26 +316,35 @@
         renderAnalysisStatus();
         if (monitorConfig.ai_ready) loadAlarms();
         const params = new URLSearchParams({
-          limit: "20",
           device_id: monitorConfig.device_id,
           source: monitorConfig.source
         });
-
-        if (hours !== "") {
-          params.set("hours", hours);
-        }
-
-        const response = await fetch(
-          `/api/veriler?${params.toString()}`,
-          { cache: "no-store", signal: AbortSignal.timeout(10000) }
-        );
+        const response = await fetchMeasurements(`/api/veriler?limit=20&${params}`);
 
         if (!response.ok) {
           throw new Error(`API hata döndürdü: ${response.status}`);
         }
 
         const measurements = await response.json();
-        updateChart(measurements);
+        const latest = measurements[0];
+        const latestTimestamp = latest?.measured_at ?? latest?.created_at;
+        lastMeasurementTime = latestTimestamp == null ? null : new Date(latestTimestamp).getTime();
+        renderDeviceFreshness();
+
+        let rangeRequest;
+        if (hours === "") {
+          lastHistoryRequest = null;
+          document.getElementById("rangeEnergy").textContent = "";
+          document.getElementById("chartWarning").textContent = "";
+          updateChart(measurements);
+        } else {
+          params.set("hours", hours);
+          const key = params.toString();
+          if (forceHistory || lastHistoryRequest?.key !== key || Date.now() - lastHistoryRequest.at >= 60000) {
+            lastHistoryRequest = {key, at: Date.now()};
+            rangeRequest = Promise.all([loadHistory(params, Number(hours)), loadRangeEnergy(params)]);
+          }
+        }
 
         if (measurements.length === 0) {
           for (const id of ["voltage", "current", "power", "power_factor", "energy_wh", "frequency_hz"]) {
@@ -283,10 +356,9 @@
           document.getElementById("timestamp").textContent =
             "Sunucuya kayıt: —";
           status.textContent = "Bu cihaz için kayıt bulunamadı.";
+          await rangeRequest;
           return;
         }
-
-        const latest = measurements[0];
 
         for (const [field, unit] of [
           ["voltage", "V"],
@@ -332,11 +404,14 @@
           }
         }
 
+        await rangeRequest;
       } catch (error) {
         status.textContent =
           `Veriler yenilenemedi. Görünen değerler güncel olmayabilir. ${error.message}`;
       } finally {
+        renderDeviceFreshness();
         button.disabled = false;
+        if (range.value !== hours) loadMeasurement();
       }
     }
 
@@ -350,7 +425,7 @@
     loadMeasurement();
     setInterval(() => {
       if (!document.hidden) {
-        loadMeasurement();
+        loadMeasurement(false);
       }
     }, 5000);   
     let loadingHealth = false;

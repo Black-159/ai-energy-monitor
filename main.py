@@ -1,3 +1,4 @@
+import math
 import os
 import httpx
 from datetime import datetime, timedelta, timezone
@@ -10,7 +11,7 @@ from typing import Literal
 from uuid import UUID
 from supabase import create_client, Client
 from measurement_schema import Measurement
-from settings import DEVICE_ID, SOURCE, MODE, AC_SIMULATION_AI, LEGACY_DC_DEVICE, validate_profile
+from settings import DEVICE_ID, SOURCE, MODE, AC_SIMULATION_AI, LEGACY_DC_DEVICE, DEVICE_STALE_SECONDS, validate_profile
 from ac_api import register_ac_routes
 from ac_contract import model_info
 
@@ -106,6 +107,61 @@ def list_measurements(
         )
 
     return response.data
+
+
+def history_rpc(function: str, device_id: str, source: str, hours: int, **options):
+    end = datetime.now(timezone.utc)
+    params = {
+        "p_device_id": device_id,
+        "p_source": source,
+        "p_start": (end - timedelta(hours=hours)).isoformat(),
+        "p_end": end.isoformat(),
+        **options,
+    }
+    try:
+        return supabase.rpc(function, params).execute().data
+    except APIError as error:
+        if error.code in ("PGRST202", "42883"):
+            raise HTTPException(503, "Ölçüm özeti için 003 geçişini çalıştırın.") from error
+        raise HTTPException(503, "Ölçüm özeti şu anda okunamıyor.") from error
+    except httpx.RequestError as error:
+        raise HTTPException(503, "Ölçüm özeti şu anda okunamıyor.") from error
+
+
+@app.get("/api/veriler/ozet")
+def list_measurement_summary(
+    device_id: str = Query(min_length=1, max_length=128),
+    source: Literal["simulator", "device"] = Query(),
+    hours: int = Query(ge=1, le=168),
+    bucket: int | None = None,
+):
+    if bucket is None:
+        bucket = 60 if hours <= 1 else 300 if hours <= 24 else 900
+    elif bucket not in (60, 300, 900):
+        raise HTTPException(422, "bucket değeri 60, 300 veya 900 saniye olmalı.")
+
+    return history_rpc("measurement_bucket_summary", device_id, source, hours, p_bucket_seconds=bucket)
+
+
+@app.get("/api/ozet")
+def measurement_energy_summary(
+    device_id: str = Query(min_length=1, max_length=128),
+    source: Literal["simulator", "device"] = Query(),
+    hours: int = Query(ge=1, le=168),
+):
+    summary = history_rpc("measurement_energy_summary", device_id, source, hours)
+    cost = None
+    tariff = os.getenv("ELECTRICITY_PRICE_TL_KWH")
+    if tariff is not None:
+        try:
+            price = float(tariff)
+        except ValueError:
+            price = math.nan
+        estimate = (summary["energy_wh"] / 1000) * price
+        if price >= 0 and math.isfinite(estimate):
+            cost = estimate
+    return {**summary, "cost_tl": cost}
+
 
 @app.get("/", include_in_schema=False)
 def dashboard():
@@ -210,6 +266,7 @@ def get_monitor_config():
             "label":validate_profile(MODE,DEVICE_ID,SOURCE),"notice":notice,
             "ai_ready":ac_ready or dc_simulation,
             "ac_simulation_ai":ac_ready,"ac_model_id":info["model_id"] if ac_ready else None,
-            "alarm_endpoint":"/api/ac/alarmlar" if MODE=="ac" else "/api/analiz/alarmlar"}
+            "alarm_endpoint":"/api/ac/alarmlar" if MODE=="ac" else "/api/analiz/alarmlar",
+            "stale_after_seconds": DEVICE_STALE_SECONDS}
 
 register_ac_routes(app,supabase,lambda:dict(mode=MODE,device_id=DEVICE_ID,source=SOURCE,enabled=AC_SIMULATION_AI))
