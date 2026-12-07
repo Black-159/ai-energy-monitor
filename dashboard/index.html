@@ -123,6 +123,26 @@
     });
     let powerChart = null;
     let alarmEndpoint = "/api/analiz/alarmlar";
+    let currentConfig = null;
+    let lastHealth = null;
+
+    function renderAnalysisStatus() {
+      const element = document.getElementById("liveAlarmStatus");
+      // AC dışındaki profillerde AC analiz süreci gösterilmez; gerçek DC cihazda AI alarmı kapalıdır.
+      if (currentConfig && currentConfig.mode !== "ac") {
+        element.textContent = currentConfig.ai_ready ? "" : "Canlı alarm analizi kapalı.";
+        return;
+      }
+      if (!lastHealth) return;
+      const detector = lastHealth.ac_detector;
+      const active = detector.status === "running" ? detector.active : null;
+      element.textContent = active
+        ? `Aktif deneysel alarm: ${active.alarm_type === "ai" ? "AI sapması" : "güç eşiği"} · ${new Date(active.started_at).toLocaleString("tr-TR")}`
+        : `AC analiz süreci: ${detector.status === "running" ? "çalışıyor, aktif alarm yok" : detector.status === "api_unavailable" ? "API bekleniyor" : "çalışmıyor"}`;
+      if (detector.interrupted || detector.invalid_rows) {
+        element.textContent += ` · Kesilen alarm: ${detector.interrupted || 0} · Eksik/geç kayıt: ${detector.invalid_rows || 0}`;
+      }
+    }
 
     function updateChart(measurements) {
       const chartStatus = document.getElementById("chartStatus");
@@ -227,7 +247,9 @@
         alarmEndpoint = monitorConfig.alarm_endpoint || "/api/analiz/alarmlar";
         document.getElementById("analysisNotice").textContent = monitorConfig.mode === "ac"
           ? (monitorConfig.ac_simulation_ai ? "Deneysel AC simülasyon analizi açık. Yanlış alarm üretebilir; gerçek cihaz modeli değildir." : "AC simülasyon modeli eğitildi. Canlı analiz henüz etkin değil; gerçek cihaz için doğrulanmadı.")
-          : "5 V DC simülasyon deneyi. Model yalnızca bu deney için değerlendirilmiştir.";
+          : (monitorConfig.notice || "5 V DC simülasyon deneyi. Model yalnızca bu deney için değerlendirilmiştir.");
+        currentConfig = monitorConfig;
+        renderAnalysisStatus();
         if (monitorConfig.ai_ready) loadAlarms();
         const params = new URLSearchParams({
           limit: "20",
@@ -344,14 +366,8 @@
         const online = sub.status !== "stopped" && sub.status !== "offline" && sub.broker_connected && sub.subscribed && sub.worker_alive;
         document.getElementById("connectionStatus").textContent =
           `API: çalışıyor · Veritabanı: ${health.database === "online" ? "bağlı" : "erişilemiyor"} · MQTT köprüsü: ${online ? "bağlı" : "bağlı değil"} · Bekleyen ölçüm: ${queue.pending} · İnceleme gereken: ${queue.dead}`;
-        const detector = health.ac_detector;
-        const active = detector.status === "running" ? detector.active : null;
-        document.getElementById("liveAlarmStatus").textContent = active
-          ? `Aktif deneysel alarm: ${active.alarm_type === "ai" ? "AI sapması" : "güç eşiği"} · ${new Date(active.started_at).toLocaleString("tr-TR")}`
-          : `AC analiz süreci: ${detector.status === "running" ? "çalışıyor, aktif alarm yok" : detector.status === "api_unavailable" ? "API bekleniyor" : "çalışmıyor"}`;
-        if (detector.interrupted || detector.invalid_rows) {
-          document.getElementById("liveAlarmStatus").textContent += ` · Kesilen alarm: ${detector.interrupted || 0} · Eksik/geç kayıt: ${detector.invalid_rows || 0}`;
-        }
+        lastHealth = health;
+        renderAnalysisStatus();
         if (sub.terminal_error) document.getElementById("connectionStatus").textContent += " · Köprü hatası: yeniden başlatmadan önce disk/kuyruk durumunu kontrol et.";
       } catch {
         document.getElementById("connectionStatus").textContent = "Bağlantı bilgisi alınamadı. Görünen değerler güncel olmayabilir.";
