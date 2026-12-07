@@ -36,4 +36,85 @@ async function checkRealDcFan() {
   assert.ok(calls.some(url=>url.startsWith("/api/veriler?")&&url.includes("device_id=dc-fan-01")&&url.includes("source=device")));
   assert.ok(!calls.some(url=>url.startsWith("/api/analiz/")||url.startsWith("/api/ac/")));
 }
-(async()=>{await check(false);await check(true);await check(false,"device");await checkRealDcFan();console.log("Dashboard status, AC simulation gating and real 12 V DC fan profile passed");})().catch(error=>{console.error(error);process.exitCode=1});
+async function checkDcFanHistory() {
+  const now = Date.parse("2026-12-04T12:00:00Z");
+  const elements = {}, calls = [];
+  const get = id => elements[id] ??= {
+    textContent: "", value: "", disabled: false, hidden: id === "alarmSection",
+    addEventListener(event, handler) { this[event] = handler; }
+  };
+  const config = {device_id: "dc-fan-01", mode: "dc", source: "device",
+    label: "12 V DC fan", ai_ready: false, stale_after_seconds: 15};
+  const recent = {voltage: 12, current: .15, power: 1.8,
+    created_at: new Date(now - 2000).toISOString(), measured_at: new Date(now - 3000).toISOString()};
+  let latest = {...recent, measured_at: new Date(now - 20000).toISOString()};
+  let summaryAvailable = true;
+  let chart;
+  const context = {
+    Intl, URLSearchParams, AbortSignal, setInterval() {},
+    Date: class extends Date { static now() { return now; } },
+    Chart: class { constructor(el, options) { this.data = options.data; chart = this; } update() {} },
+    document: {hidden: false, getElementById: get},
+    fetch: async url => {
+      calls.push(url);
+      const {pathname, searchParams} = new URL(url, "http://localhost");
+      const ok = data => ({ok: true, json: async () => data});
+      if (pathname === "/api/config") return ok(config);
+      if (pathname === "/api/health") return ok({
+        database: "online",
+        subscriber: {status: "running", broker_connected: true, subscribed: true, worker_alive: true, queue: {pending: 0, dead: 0}},
+        ac_detector: {status: "offline"}
+      });
+      assert.equal(searchParams.get("device_id"), "dc-fan-01");
+      assert.equal(searchParams.get("source"), "device");
+      if (pathname === "/api/veriler/ozet") {
+        assert.equal(searchParams.get("hours"), "24");
+        return summaryAvailable
+          ? ok([{bucket_start: "2026-12-04T10:00:00Z", avg_power: 1.5}])
+          : {ok: false, status: 503};
+      }
+      if (pathname === "/api/ozet") {
+        assert.equal(searchParams.get("hours"), "24");
+        return ok({measurement_count: 100, energy_wh: 1.8, avg_power: 1.5, max_power: 2.1, cost_tl: .0045});
+      }
+      assert.equal(pathname, "/api/veriler");
+      assert.equal(searchParams.get("limit"), "20");
+      return ok(searchParams.has("hours") ? [{...recent, power: 1.6}] : [latest]);
+    }
+  };
+  vm.runInNewContext(script, context);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(get("deviceFreshness").textContent, /Cihaz çevrimdışı olabilir · son veri 20 sn önce/);
+  assert.ok(!calls.some(url => url.startsWith("/api/ozet?") || url.startsWith("/api/veriler/ozet?")));
+  assert.equal(chart.data.datasets[0].data[0].y, 1.8);
+  const mqttStatus = get("connectionStatus").textContent;
+  assert.match(mqttStatus, /MQTT/);
+
+  get("timeRange").value = "24";
+  await get("timeRange").change();
+  assert.equal(chart.data.datasets[0].data[0].y, 1.5);
+  assert.equal(chart.data.datasets[0].spanGaps, 300000);
+  assert.match(get("power").textContent, /1,8 W/);
+  assert.match(get("rangeEnergy").textContent, /Seçilen aralık: 1,8 Wh · ort 1,5 W · maks 2,1 W · ≈ 0,0045 TL/);
+  assert.equal(get("chartWarning").textContent, "");
+
+  summaryAvailable = false;
+  latest = recent;
+  await get("refresh").click();
+  assert.ok(calls.some(url => url.startsWith("/api/veriler?") && url.includes("hours=24")));
+  assert.match(get("chartWarning").textContent, /son ham kayıtlar/);
+  assert.equal(chart.data.datasets[0].data[0].y, 1.6);
+  assert.match(get("power").textContent, /1,8 W/);
+  assert.equal(get("deviceFreshness").textContent, "");
+  assert.equal(get("connectionStatus").textContent, mqttStatus);
+  assert.ok(!calls.some(url => url.startsWith("/api/analiz/") || url.startsWith("/api/ac/")));
+
+  latest = {...recent, measured_at: null, created_at: new Date(now - 16000).toISOString()};
+  get("timeRange").value = "";
+  await get("timeRange").change();
+  assert.match(get("deviceFreshness").textContent, /son veri 16 sn önce/);
+  assert.equal(get("rangeEnergy").textContent, "");
+  assert.equal(get("chartWarning").textContent, "");
+}
+
+(async()=>{await check(false);await check(true);await check(false,"device");await checkRealDcFan();await checkDcFanHistory();console.log("5 dashboard smoke scenarios passed");})().catch(error=>{console.error(error);process.exitCode=1});
