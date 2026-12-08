@@ -18,6 +18,11 @@ async function check(acEnabled, source="simulator") {
   assert.match(get("connectionStatus").textContent,/Bekleyen ölçüm: 2/);
   assert.equal(get("alarmSection").hidden,!acEnabled);
   assert.equal(calls.includes("/api/ac/alarmlar"),acEnabled);
+  for (const id of ["powerFactorCard", "energyCounterCard", "frequencyCard", "energyCounterNote"]) {
+    assert.equal(get(id).hidden,false);
+  }
+  assert.equal(get("rangeEnergy").hidden,true);
+  assert.equal(get("hourlyEnergy").hidden,true);
 }
 async function checkRealDcFan() {
   const elements={},calls=[];
@@ -32,6 +37,9 @@ async function checkRealDcFan() {
   assert.match(get("analysisNotice").textContent,/AI alarmı kapalı/);
   assert.match(get("power").textContent,/1,81/);
   assert.equal(get("current").textContent,"152 mA");
+  for (const id of ["powerFactorCard", "energyCounterCard", "frequencyCard", "energyCounterNote"]) {
+    assert.equal(get(id).hidden,true);
+  }
   assert.equal(get("alarmSection").hidden,true);
   assert.equal(get("liveAlarmStatus").textContent,"Canlı alarm analizi kapalı.");
   assert.ok(calls.some(url=>url.startsWith("/api/veriler?")&&url.includes("device_id=dc-fan-01")&&url.includes("source=device")));
@@ -75,8 +83,9 @@ async function checkDcFanHistory() {
           : {ok: false, status: 503};
       }
       if (pathname === "/api/ozet") {
-        assert.equal(searchParams.get("hours"), "24");
-        return ok({measurement_count: 100, energy_wh: 1.8, avg_power: 1.5, max_power: 2.1, cost_tl: .0045});
+        const hours = searchParams.get("hours");
+        assert.ok(hours === "1" || hours === "24");
+        return ok({measurement_count: 100, energy_wh: hours === "1" ? 0.6 : 1.8, avg_power: 1.5, max_power: 2.1, cost_tl: .0045});
       }
       assert.equal(pathname, "/api/veriler");
       assert.equal(searchParams.get("limit"), "20");
@@ -86,7 +95,10 @@ async function checkDcFanHistory() {
   vm.runInNewContext(script, context);
   await new Promise(resolve => setImmediate(resolve));
   assert.match(get("deviceFreshness").textContent, /Cihaz çevrimdışı olabilir · son veri 20 sn önce/);
-  assert.ok(!calls.some(url => url.startsWith("/api/ozet?") || url.startsWith("/api/veriler/ozet?")));
+  assert.ok(!calls.some(url => url.startsWith("/api/veriler/ozet?")));
+  assert.ok(calls.some(url => url.startsWith("/api/ozet?") && url.includes("hours=1")));
+  assert.equal(get("hourlyEnergy").hidden,false);
+  assert.match(get("hourlyEnergy").textContent, /Son 1 saat tüketimi: 0,6 Wh/);
   assert.equal(chart.data.datasets[0].data[0].y, 1.8);
   const mqttStatus = get("connectionStatus").textContent;
   assert.match(mqttStatus, /MQTT/);
@@ -96,6 +108,8 @@ async function checkDcFanHistory() {
   assert.equal(chart.data.datasets[0].data[0].y, 1.5);
   assert.equal(chart.data.datasets[0].spanGaps, 300000);
   assert.match(get("power").textContent, /1,8 W/);
+  assert.equal(get("rangeEnergy").hidden,false);
+  assert.match(get("hourlyEnergy").textContent, /Son 1 saat tüketimi: 0,6 Wh/);
   assert.match(get("rangeEnergy").textContent, /Seçilen aralık: 1,8 Wh · ort 1,5 W · maks 2,1 W · ≈ 0,0045 TL/);
   assert.equal(get("chartWarning").textContent, "");
 
@@ -115,6 +129,7 @@ async function checkDcFanHistory() {
   await get("timeRange").change();
   assert.match(get("deviceFreshness").textContent, /son veri 16 sn önce/);
   assert.equal(get("rangeEnergy").textContent, "");
+  assert.equal(get("rangeEnergy").hidden,true);
   assert.equal(get("chartWarning").textContent, "");
 }
 
