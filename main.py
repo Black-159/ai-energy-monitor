@@ -7,12 +7,12 @@ from fastapi.responses import FileResponse, JSONResponse
 from postgrest.exceptions import APIError
 from fastapi import FastAPI, Query, HTTPException
 from pydantic import BaseModel, AwareDatetime
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 from supabase import create_client, Client
 from measurement_schema import Measurement
 from settings import DEVICE_ID, SOURCE, MODE, AC_SIMULATION_AI, LEGACY_DC_DEVICE, DEVICE_STALE_SECONDS, validate_profile
-from analysis.dc_fan_detector import LIVE_WINDOW, detect, read_samples, verified_band
+from analysis.dc_fan_detector import LIVE_WINDOW, detect, read_completed_alarms, read_samples, verified_band
 from ac_api import register_ac_routes
 from ac_contract import model_info
 
@@ -235,18 +235,27 @@ def save_anomaly_event(event: AnomalyEvent):
 
 
 @app.get("/api/analiz/alarmlar")
-def list_anomaly_events(limit: int = Query(default=10, ge=1, le=100)):
+def list_anomaly_events(
+    limit: int = Query(default=10, ge=1, le=100),
+    hours: Annotated[int | None, Query(ge=1, le=168)] = None,
+):
     if MODE == "ac":
         return []
     band = verified_band(MODE, DEVICE_ID, SOURCE)
     if band is not None:
         now = datetime.now(timezone.utc)
+        stale_after = timedelta(seconds=DEVICE_STALE_SECONDS)
         try:
+            if hours is not None:
+                completed = read_completed_alarms(
+                    supabase, now - timedelta(hours=hours), now, band, limit=limit, stale_after=stale_after,
+                )
+                return [alarm.as_dict() for alarm in completed]
             samples = read_samples(supabase, now - LIVE_WINDOW, now)
         except (APIError, httpx.RequestError, ValueError, TypeError, KeyError) as error:
             raise HTTPException(502, "DC fan ölçümleri okunamadı.") from error
         alarms = detect(
-            samples, band, observed_until=now, stale_after=timedelta(seconds=DEVICE_STALE_SECONDS),
+            samples, band, observed_until=now, stale_after=stale_after,
         )
         return [alarm.as_dict() for alarm in reversed(alarms[-limit:])]
     require_dc_analysis()
@@ -276,7 +285,7 @@ def get_monitor_config():
                 else "Gerçek 12 V DC fan ölçümleri. AI alarmı kapalı: model bu fanın verisiyle henüz eğitilip doğrulanmadı.")
     rule_ready = verified_band(MODE, DEVICE_ID, SOURCE) is not None
     if rule_ready:
-        notice = "12 V DC fan akım alarmı açık. Son 10 dakikadaki alarmlar gösterilir."
+        notice = "12 V DC fan akım alarmı açık. Tamamlanan alarmlar 7 gün boyunca gösterilir."
     return {**({"dc_fan_rule_ready": True} if rule_ready else {}),
             "device_id":DEVICE_ID,"source":SOURCE,"mode":MODE,
             "label":validate_profile(MODE,DEVICE_ID,SOURCE),"notice":notice,

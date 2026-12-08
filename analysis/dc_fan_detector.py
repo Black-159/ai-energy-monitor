@@ -67,6 +67,7 @@ class FanAlarm:
             "started_at": self.start.at,
             "detected_at": self.detected_at,
             "ended_at": self.ended_at,
+            "start_current": self.start.current,
             "start_power": self.start.power,
         }
 
@@ -122,6 +123,65 @@ def read_samples(database, start, end):
             return sorted(samples, key=lambda row: row.at)
         samples.extend(Sample.from_row(row) for row in rows)
         last_id = rows[-1]["id"]
+
+
+def excursion_times(database, start, end, band):
+    """Read only out-of-band timestamps, newest first, for historical lookup."""
+    outside = f"current.lt.{band.low},current.gt.{band.high}"
+    filters = outside
+    while True:
+        rows = (
+            database.table("energy_measurements")
+            .select("id,measured_at")
+            .eq("device_id", FAN_ID)
+            .eq("source", SOURCE)
+            .gte("measured_at", start.isoformat())
+            .lt("measured_at", end.isoformat())
+            .or_(filters)
+            .order("measured_at", desc=True)
+            .order("id", desc=True)
+            .limit(500)
+            .execute()
+            .data
+        )
+        if not rows:
+            return
+        for row in rows:
+            yield datetime.fromisoformat(row["measured_at"])
+        tail = rows[-1]
+        at = tail["measured_at"]
+        before = f"measured_at.lt.{at},and(measured_at.eq.{at},id.lt.{tail['id']})"
+        filters = f"and(or({outside}),or({before}))"
+
+
+def excursion_windows(times):
+    """Join consecutive out-of-band samples into small candidate time windows."""
+    first = last = None
+    for at in times:
+        if first is None or first - at > MAX_SAMPLE_GAP:
+            if first is not None and last - first >= MIN_OUTSIDE_TIME:
+                yield first, last
+            last = at
+        first = at
+    if first is not None and last - first >= MIN_OUTSIDE_TIME:
+        yield first, last
+
+
+def read_completed_alarms(database, start, end, band, *, limit, stale_after):
+    completed = []
+    for first, last in excursion_windows(excursion_times(database, start, end, band)):
+        # Include raw readings so in-band samples and duplicate timestamps are handled
+        # by the same detector as on the live path.
+        context_end = end if end - last <= stale_after else last + MAX_SAMPLE_GAP + timedelta(microseconds=1)
+        samples = read_samples(database, first, min(end, context_end))
+        successor = next((i for i, sample in enumerate(samples) if sample.at > last), len(samples))
+        alarms = detect(samples[:successor + 1], band, observed_until=end, stale_after=stale_after)
+        for alarm in reversed(alarms):
+            if alarm.ended_at is not None:
+                completed.append(alarm)
+                if len(completed) == limit:
+                    return completed
+    return completed
 
 
 def verified_band(mode, device_id, source):

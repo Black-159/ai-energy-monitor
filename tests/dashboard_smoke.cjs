@@ -46,8 +46,10 @@ async function checkRealDcFan(ruleEnabled = false) {
         if (url === "/api/config") return config;
         if (url === "/api/health") return {database:"online",subscriber:{status:"running",broker_connected:true,subscribed:true,worker_alive:true,queue:{pending:0,dead:0}},ac_detector:{status:"offline"}};
         if (url === config.alarm_endpoint) return [
-          {kind:"high_current",started_at:"2026-12-08T13:47:49Z",ended_at:null,start_power:1.81},
-          {kind:"low_current",started_at:"2026-12-08T13:46:00Z",ended_at:"2026-12-08T13:46:08Z",start_power:0.1}
+          {kind:"high_current",started_at:new Date(now - 2000).toISOString(),ended_at:null,start_power:1.81}
+        ];
+        if (url === config.alarm_endpoint + "?hours=168&limit=100") return [
+          {kind:"low_current",started_at:"2026-12-04T12:00:00Z",ended_at:"2026-12-04T12:00:08Z",start_current:0.0796,start_power:0.1}
         ];
         const stamp = new Date(lastMeasurement).toISOString();
         return [{device_id:"dc-fan-01",source:"device",voltage:11.92,current:.152,power:1.81,created_at:stamp,measured_at:stamp}];
@@ -66,10 +68,12 @@ async function checkRealDcFan(ruleEnabled = false) {
   if (ruleEnabled) {
     assert.match(get("liveAlarmStatus").textContent, /^Aktif alarm: Yüksek akım/);
     assert.match(get("liveAlarmStatus").className, /is-active/);
+    assert.match(get("alarmHeading").textContent, /Son 7 gün/);
     const history = get("alarmList").children;
     assert.equal(history.length, 1);
     assert.equal(history[0].children[0].textContent, "Düşük akım");
-    assert.match(history[0].children[1].textContent, /8 sn · Başlangıç gücü 0,1 W/);
+    assert.match(history[0].children[1].textContent, /4\.12\.2026/);
+    assert.match(history[0].children[1].textContent, /8 sn · Başlangıç akımı 79,6 mA · Başlangıç gücü 0,1 W/);
     now += 16000;
     intervals.get(5000)();
     assert.match(get("liveAlarmStatus").textContent, /^Ölçüm kesildi.*16 sn/);
@@ -84,6 +88,8 @@ async function checkRealDcFan(ruleEnabled = false) {
   }
   assert.ok(calls.some(url=>url.startsWith("/api/veriler?")&&url.includes("device_id=dc-fan-01")&&url.includes("source=device")));
   assert.equal(calls.includes(config.alarm_endpoint),ruleEnabled);
+  assert.equal(calls.filter(url => url === config.alarm_endpoint + "?hours=168&limit=100").length,
+               ruleEnabled ? 1 : 0);
   assert.ok(!calls.some(url=>url.startsWith("/api/ac/")));
 }
 async function checkDcFanHistory() {
