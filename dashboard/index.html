@@ -51,6 +51,17 @@
 
     button:disabled { opacity: 0.6; }
     button:focus-visible { outline: 3px solid #b76b00; }
+    .download-button {
+      display: inline-block;
+      margin-left: 6px;
+      padding: 11px 16px;
+      border: 1px solid #176b91;
+      border-radius: 4px;
+      color: #155b7d;
+      background: white;
+      text-decoration: none;
+    }
+    .download-button:focus-visible { outline: 3px solid #b76b00; }
     #status { line-height: 1.6; }
     #acRangeEnergy:not(:empty)::before { content: " · "; }
 
@@ -136,6 +147,7 @@
     <p id="hourlyEnergy" role="status" hidden></p>
     <p id="rangeEnergy" role="status" hidden></p>
     <button id="refresh" type="button">Verileri yenile</button>
+    <a class="download-button" id="downloadCsv" href="/api/veriler/csv" download>CSV indir</a>
         <h2>Güç geçmişi</h2>
     <div style="position: relative; height: 320px;">
       <canvas id="powerChart" aria-label="Güç geçmişi grafiği">
@@ -339,14 +351,17 @@
     }
 
     async function loadMeasurement(forceHistory = true) {
+      const range = document.getElementById("timeRange");
+      const hours = range.value;
+      document.getElementById("downloadCsv").href = hours
+        ? `/api/veriler/csv?hours=${encodeURIComponent(hours)}`
+        : "/api/veriler/csv";
       if (button.disabled) {
         return;
       }
 
       button.disabled = true;
       status.textContent = "Veriler okunuyor...";
-      const range = document.getElementById("timeRange");
-      const hours = range.value;
 
       try {
         const monitorConfig = await fetch("/api/config", {cache: "no-store", signal: AbortSignal.timeout(10000)}).then(r => { if (!r.ok) throw new Error("Ayar okunamadı"); return r.json(); });

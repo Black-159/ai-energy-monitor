@@ -145,6 +145,49 @@ AC geçişi, mevcut ölçüm tablosuna güç faktörü, enerji ve frekans sütun
 
 ## Sistemi Çalıştırma
 
+DC fan ölçümleri ESP32 ve INA219'dan MQTT'ye, oradan Python dinleyicisinin SQLite
+kuyruğu ve FastAPI üzerinden Supabase'e gider. Panelde gerçek fan profili
+`dc/dc-fan-01/device` olarak görünür. `CSV indir`, seçili kayıt aralığındaki ham
+ölçümleri indirir. **Son kayıtlar** seçimi son 20 ölçümü verir.
+
+Windows'ta proje klasöründe `.\start.ps1` komutuyla API ve MQTT dinleyicisini
+birlikte açın. Panel [localhost:8000](http://127.0.0.1:8000/) adresindedir.
+Çıktılar `runtime/logs` altında tutulur, `Ctrl+C` betiğin süreçlerini kapatır.
+
+### Telegram kurulumu
+
+Gerçek fan profili için bir bot oluşturun ve Telegram'da botla sohbeti
+`/start` ile başlatın. Bot anahtarını ve sayısal sohbet kimliğini yalnızca
+yerel `.env` dosyasındaki `TELEGRAM_BOT_TOKEN` ve `TELEGRAM_CHAT_ID` alanlarına yazın.
+`.\start.ps1` iki ayar da mevcutsa bildirim sürecini açar. Akım alarmı
+bildirimleri için doğrulanmış yerel fan kuralının da mevcut olması gerekir.
+Ölçüm 15 saniye kesildiğinde ve geri geldiğinde bildirim gönderilir.
+
+```powershell
+& .\.venv\Scripts\python.exe -m notify.telegram --test
+```
+
+Bu komut yapılandırılan sohbete bir test mesajı gönderir.
+
+### DC fan deneyi
+
+Başlangıç ve olay saatlerini Türkiye saatiyle girin. Canlı ölçümlerle başarılı
+doğrulama, yerel `analysis/dc_fan_rule.json` dosyasını üretir.
+Kaydedilmiş deneyi cihaz olmadan yinelemek için araca `--measurements` ile
+deney JSON'unu verin. Bu kullanım canlı kuralı etkinleştirmez.
+
+```powershell
+& .\.venv\Scripts\python.exe -m analysis.validate_dc_fan `
+  --normal 2026-12-08T15:51:00 2026-12-08T16:21:00 `
+  --fren 2026-12-08T16:21:30 --fren 2026-12-08T16:22:10 --fren 2026-12-08T16:22:50 `
+  --durdurma 2026-12-08T16:23:30 3 --durdurma 2026-12-08T16:24:10 3 `
+  --measurements docs/dc_fan_deney_2026-12-08.json
+```
+
+Süreçlerin ayrıntıları [mimari notunda](docs/MIMARI.md) yer alır.
+
+### Süreçleri ayrı terminallerde çalıştırma
+
 Aşağıdaki komutları proje klasöründe, üç ayrı terminalde çalıştırın.
 
 ### Terminal 1 — API

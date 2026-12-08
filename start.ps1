@@ -28,6 +28,18 @@ try {
     }
     if (!$ownsLock) { throw 'The local IoT supervisor is already running.' }
     if (!(Test-Path -LiteralPath $python -PathType Leaf)) { throw "Python not found: $python" }
+    Push-Location $PSScriptRoot
+    try {
+        & $python -m notify.telegram --check-config
+        $telegramConfigExit = $LASTEXITCODE
+    } finally {
+        Pop-Location
+    }
+    if ($telegramConfigExit -eq 0) {
+        $services += @{ Name = 'telegram'; Arguments = '-m notify.telegram' }
+    } elseif ($telegramConfigExit -ne 3) {
+        Write-Warning 'Telegram disabled. Check the local .env settings.'
+    }
     $listeners = [System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners()
     if ($listeners.Port -contains $port) { throw "Port $port is already in use. Stop the existing API or use its running panel." }
     New-Item -ItemType Directory -Path $logDir -Force | Out-Null

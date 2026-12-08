@@ -1,9 +1,12 @@
+import csv
+import io
 import math
 import os
+import tempfile
 import httpx
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from postgrest.exceptions import APIError
 from fastapi import FastAPI, Query, HTTPException
 from pydantic import BaseModel, AwareDatetime
@@ -108,6 +111,55 @@ def list_measurements(
         )
 
     return response.data
+
+
+def csv_measurements(hours, end):
+    page_size = 500 if hours else 20
+    cursor = None
+    while True:
+        query = (supabase.table("energy_measurements")
+                 .select("id,created_at,measured_at,voltage,current,power")
+                 .eq("device_id", DEVICE_ID).eq("source", SOURCE)
+                 .lte("created_at", end.isoformat()))
+        if hours:
+            query = query.gte("created_at", (end - timedelta(hours=hours)).isoformat())
+        if cursor:
+            created_at, row_id = cursor
+            query = query.or_(f"created_at.lt.{created_at},and(created_at.eq.{created_at},id.lt.{row_id})")
+        rows = query.order("created_at", desc=True).order("id", desc=True).limit(page_size).execute().data
+        yield from rows
+        if not hours or len(rows) < page_size:
+            return
+        cursor = rows[-1]["created_at"], rows[-1]["id"]
+
+
+@app.get("/api/veriler/csv")
+def export_measurements(hours: Annotated[int | None, Query(ge=1, le=168)] = None):
+    now = datetime.now(timezone.utc)
+    turkey = timezone(timedelta(hours=3))
+    output = tempfile.SpooledTemporaryFile(max_size=1024 * 1024)
+    stream = io.TextIOWrapper(output, encoding="utf-8-sig", newline="")
+    try:
+        writer = csv.writer(stream)
+        writer.writerow(("measured_at", "voltage", "current_mA", "power_W"))
+        for row in csv_measurements(hours, now):
+            measured_at = row.get("measured_at")
+            stamp = datetime.fromisoformat(measured_at).astimezone(turkey).isoformat() if measured_at else ""
+            writer.writerow((stamp, row["voltage"], format(row["current"] * 1000, ".12g"), row["power"]))
+        stream.flush()
+        stream.detach()
+        output.seek(0)
+    except (APIError, httpx.RequestError, KeyError, ValueError, TypeError, OSError) as error:
+        output.close()
+        raise HTTPException(502, "Ölçümler CSV olarak hazırlanamadı.") from error
+
+    def download():
+        with output:
+            yield from iter(lambda: output.read(65536), b"")
+
+    filename = f"olcumler-{now.astimezone(turkey):%Y%m%d-%H%M%S}.csv"
+    return StreamingResponse(download(), media_type="text/csv",
+                             headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
 
 def history_rpc(function: str, device_id: str, source: str, hours: int, **options):

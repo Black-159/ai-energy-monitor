@@ -23,6 +23,7 @@ async function check(acEnabled, source="simulator") {
   }
   assert.equal(get("rangeEnergy").hidden,true);
   assert.equal(get("hourlyEnergy").hidden,true);
+  assert.equal(get("downloadCsv").href, "/api/veriler/csv");
 }
 async function checkRealDcFan(ruleEnabled = false) {
   const elements={},calls=[];
@@ -152,6 +153,7 @@ async function checkDcFanHistory() {
 
   get("timeRange").value = "24";
   await get("timeRange").change();
+  assert.equal(get("downloadCsv").href, "/api/veriler/csv?hours=24");
   assert.equal(chart.data.datasets[0].data[0].y, 1.5);
   assert.equal(chart.data.datasets[0].spanGaps, 300000);
   assert.match(get("power").textContent, /1,8 W/);
@@ -174,6 +176,7 @@ async function checkDcFanHistory() {
   latest = {...recent, measured_at: null, created_at: new Date(now - 16000).toISOString()};
   get("timeRange").value = "";
   await get("timeRange").change();
+  assert.equal(get("downloadCsv").href, "/api/veriler/csv");
   assert.match(get("deviceFreshness").textContent, /son veri 16 sn önce/);
   assert.equal(get("rangeEnergy").textContent, "");
   assert.equal(get("rangeEnergy").hidden,true);
