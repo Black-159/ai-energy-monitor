@@ -21,3 +21,6 @@ runtime/
 *.sqlite-journal
 *.sqlite-wal
 *.sqlite-shm
+
+# ESP32 Wi-Fi bilgileri
+**/arduino_secrets.h

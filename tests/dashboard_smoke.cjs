@@ -31,6 +31,7 @@ async function checkRealDcFan() {
   assert.match(get("deviceLabel").textContent,/dc-fan-01 · 12 V DC fan · Cihaz ölçümleri/);
   assert.match(get("analysisNotice").textContent,/AI alarmı kapalı/);
   assert.match(get("power").textContent,/1,81/);
+  assert.equal(get("current").textContent,"152 mA");
   assert.equal(get("alarmSection").hidden,true);
   assert.equal(get("liveAlarmStatus").textContent,"Canlı alarm analizi kapalı.");
   assert.ok(calls.some(url=>url.startsWith("/api/veriler?")&&url.includes("device_id=dc-fan-01")&&url.includes("source=device")));

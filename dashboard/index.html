@@ -121,6 +121,9 @@
     const formatter = new Intl.NumberFormat("tr-TR", {
       maximumFractionDigits: 2
     });
+    const milliFormatter = new Intl.NumberFormat("tr-TR", {
+      maximumFractionDigits: 1
+    });
     let powerChart = null;
     let alarmEndpoint = "/api/analiz/alarmlar";
     let currentConfig = null;
@@ -368,8 +371,17 @@
           ["energy_wh", "Wh"],
           ["frequency_hz", "Hz"]
         ]) {
-          document.getElementById(field).textContent =
-            latest[field] == null ? "—" : `${formatter.format(latest[field])} ${unit}`.trim();
+          const value = latest[field];
+          let text;
+          if (value == null) {
+            text = "—";
+          } else if (field === "current" && currentConfig?.mode === "dc" && Math.abs(value) < 1) {
+            // Küçük DC yüklerde (ör. 12 V fan ~0,1 A) akımı mA olarak göster.
+            text = `${milliFormatter.format(value * 1000)} mA`;
+          } else {
+            text = `${formatter.format(value)} ${unit}`.trim();
+          }
+          document.getElementById(field).textContent = text;
         }
 
         const recordedAt = new Date(latest.created_at);
