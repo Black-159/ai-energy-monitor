@@ -52,6 +52,7 @@
     button:disabled { opacity: 0.6; }
     button:focus-visible { outline: 3px solid #b76b00; }
     #status { line-height: 1.6; }
+    #acRangeEnergy:not(:empty)::before { content: " · "; }
   </style>
 </head>
 
@@ -77,11 +78,11 @@
         <dt>Güç</dt>
         <dd id="power">—</dd>
       </div>
-      <div><dt>Güç faktörü</dt><dd id="power_factor">—</dd></div>
-      <div><dt>Enerji sayacı</dt><dd><span id="energy_wh">-</span> <span id="rangeEnergy" role="status"></span></dd></div>
-      <div><dt>Frekans</dt><dd id="frequency_hz">—</dd></div>
+      <div id="powerFactorCard" hidden><dt>Güç faktörü</dt><dd id="power_factor">—</dd></div>
+      <div id="energyCounterCard" hidden><dt>Enerji sayacı</dt><dd><span id="energy_wh">-</span> <span id="acRangeEnergy" role="status"></span></dd></div>
+      <div id="frequencyCard" hidden><dt>Frekans</dt><dd id="frequency_hz">—</dd></div>
     </dl>
-    <p>Enerji sayacı cihaz veya simülasyon yeniden başladığında sıfırlanabilir.</p>
+    <p id="energyCounterNote" hidden>Enerji sayacı cihaz veya simülasyon yeniden başladığında sıfırlanabilir.</p>
 
     <p id="measuredTimestamp">Son ölçüm: —</p>
     <p id="deviceFreshness" role="status"></p>
@@ -96,6 +97,7 @@
         <option value="168">Son 7 gün</option>
       </select>
     </p>
+    <p id="rangeEnergy" role="status" hidden></p>
     <button id="refresh" type="button">Verileri yenile</button>
         <h2>Güç geçmişi</h2>
     <div style="position: relative; height: 320px;">
@@ -277,23 +279,22 @@
       }
     }
 
-    async function loadRangeEnergy(params) {
-      const element = document.getElementById("rangeEnergy");
+    async function loadRangeEnergy(params, element) {
       try {
         const response = await fetchMeasurements(`/api/ozet?${params}`);
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const summary = await response.json();
         if (summary.measurement_count === 0) {
-          element.textContent = "· Seçilen aralıkta ölçüm yok.";
+          element.textContent = "Seçilen aralıkta ölçüm yok.";
           return;
         }
 
-        element.textContent = `· Seçilen aralık: ${formatter.format(summary.energy_wh)} Wh · ort ${formatter.format(summary.avg_power)} W · maks ${formatter.format(summary.max_power)} W`;
+        element.textContent = `Seçilen aralık: ${formatter.format(summary.energy_wh)} Wh · ort ${formatter.format(summary.avg_power)} W · maks ${formatter.format(summary.max_power)} W`;
         if (summary.cost_tl != null) {
           element.textContent += ` · ≈ ${summary.cost_tl.toLocaleString("tr-TR", {maximumFractionDigits: 4})} TL`;
         }
       } catch {
-        element.textContent = "· Seçilen aralığın enerji özeti alınamadı.";
+        element.textContent = "Seçilen aralığın enerji özeti alınamadı.";
       }
     }
 
@@ -311,6 +312,13 @@
         const monitorConfig = await fetch("/api/config", {cache: "no-store", signal: AbortSignal.timeout(10000)}).then(r => { if (!r.ok) throw new Error("Ayar okunamadı"); return r.json(); });
         document.getElementById("deviceLabel").textContent = `Cihaz: ${monitorConfig.device_id} · ${monitorConfig.label}`;
         document.getElementById("deviceLabel").textContent += monitorConfig.source === "simulator" ? " · Simülasyon" : " · Cihaz ölçümleri";
+        const isDc = monitorConfig.mode === "dc";
+        for (const id of ["powerFactorCard", "energyCounterCard", "frequencyCard", "energyCounterNote"]) {
+          document.getElementById(id).hidden = isDc;
+        }
+        const dcRangeEnergy = document.getElementById("rangeEnergy");
+        dcRangeEnergy.hidden = !isDc || hours === "";
+        const rangeEnergy = isDc ? dcRangeEnergy : document.getElementById("acRangeEnergy");
         const alarmsReady = monitorConfig.ai_ready || monitorConfig.dc_fan_rule_ready;
         document.getElementById("alarmSection").hidden = !alarmsReady;
         document.getElementById("alarmHeading").textContent = monitorConfig.dc_fan_rule_ready
@@ -342,7 +350,7 @@
         let rangeRequest;
         if (hours === "") {
           lastHistoryRequest = null;
-          document.getElementById("rangeEnergy").textContent = "";
+          rangeEnergy.textContent = "";
           document.getElementById("chartWarning").textContent = "";
           updateChart(measurements);
         } else {
@@ -350,7 +358,7 @@
           const key = params.toString();
           if (forceHistory || lastHistoryRequest?.key !== key || Date.now() - lastHistoryRequest.at >= 60000) {
             lastHistoryRequest = {key, at: Date.now()};
-            rangeRequest = Promise.all([loadHistory(params, Number(hours)), loadRangeEnergy(params)]);
+            rangeRequest = Promise.all([loadHistory(params, Number(hours)), loadRangeEnergy(params, rangeEnergy)]);
           }
         }
 

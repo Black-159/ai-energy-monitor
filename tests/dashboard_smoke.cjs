@@ -18,6 +18,10 @@ async function check(acEnabled, source="simulator") {
   assert.match(get("connectionStatus").textContent,/Bekleyen ölçüm: 2/);
   assert.equal(get("alarmSection").hidden,!acEnabled);
   assert.equal(calls.includes("/api/ac/alarmlar"),acEnabled);
+  for (const id of ["powerFactorCard", "energyCounterCard", "frequencyCard", "energyCounterNote"]) {
+    assert.equal(get(id).hidden,false);
+  }
+  assert.equal(get("rangeEnergy").hidden,true);
 }
 async function checkRealDcFan(ruleEnabled = false) {
   const elements={},calls=[];
@@ -32,6 +36,9 @@ async function checkRealDcFan(ruleEnabled = false) {
   assert.match(get("analysisNotice").textContent,/AI alarmı kapalı/);
   assert.match(get("power").textContent,/1,81/);
   assert.equal(get("current").textContent,"152 mA");
+  for (const id of ["powerFactorCard", "energyCounterCard", "frequencyCard", "energyCounterNote"]) {
+    assert.equal(get(id).hidden,true);
+  }
   assert.equal(get("alarmSection").hidden,!ruleEnabled);
   assert.equal(get("liveAlarmStatus").textContent,ruleEnabled ? "Aktif alarm: Yüksek akım" : "Canlı alarm analizi kapalı.");
   assert.ok(calls.some(url=>url.startsWith("/api/veriler?")&&url.includes("device_id=dc-fan-01")&&url.includes("source=device")));
@@ -97,6 +104,7 @@ async function checkDcFanHistory() {
   assert.equal(chart.data.datasets[0].data[0].y, 1.5);
   assert.equal(chart.data.datasets[0].spanGaps, 300000);
   assert.match(get("power").textContent, /1,8 W/);
+  assert.equal(get("rangeEnergy").hidden,false);
   assert.match(get("rangeEnergy").textContent, /Seçilen aralık: 1,8 Wh · ort 1,5 W · maks 2,1 W · ≈ 0,0045 TL/);
   assert.equal(get("chartWarning").textContent, "");
 
@@ -116,6 +124,7 @@ async function checkDcFanHistory() {
   await get("timeRange").change();
   assert.match(get("deviceFreshness").textContent, /son veri 16 sn önce/);
   assert.equal(get("rangeEnergy").textContent, "");
+  assert.equal(get("rangeEnergy").hidden,true);
   assert.equal(get("chartWarning").textContent, "");
 }
 
