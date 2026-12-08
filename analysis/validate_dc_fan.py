@@ -21,11 +21,11 @@ class Label:
     duration: timedelta
 
 
-def coverage(samples, start, end):
+def largest_measurement_gap(samples, start, end):
     times = sorted({sample.at for sample in samples if start <= sample.at < end})
-    return bool(times) and all(
-        new - old <= MAX_SAMPLE_GAP
-        for old, new in zip([start, *times], [*times, end])
+    return max(
+        zip([start, *times], [*times, end]),
+        key=lambda interval: interval[1] - interval[0],
     )
 
 
@@ -33,8 +33,13 @@ def replay(samples, normal_start, normal_end, labels, end):
     split = normal_start + (normal_end - normal_start) * (2 / 3)
     training = [row for row in samples if normal_start <= row.at < split]
     evaluation = [row for row in samples if split <= row.at < end]
-    if not coverage(samples, normal_start, end):
-        return False, None, ["Ölçüm zaman dizisinde 1,8 sn üzerinde boşluk var. Kayıt kapsaması yetersiz."]
+    gap_start, gap_end = largest_measurement_gap(samples, normal_start, end)
+    if gap_end - gap_start > MAX_SAMPLE_GAP:
+        return False, None, [
+            "Ölçüm zaman dizisinde 1,8 sn üzerinde boşluk var. Kayıt kapsaması yetersiz.",
+            f"En uzun boşluk {gap_start.astimezone(TR):%d.%m.%Y %H:%M:%S} – "
+            f"{gap_end.astimezone(TR):%H:%M:%S} (TSİ), {(gap_end - gap_start).total_seconds():.2f} sn.",
+        ]
 
     low, high = min(row.current for row in training), max(row.current for row in training)
     band = CurrentBand.fit(training)

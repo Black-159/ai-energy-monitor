@@ -26,11 +26,33 @@ async function check(acEnabled, source="simulator") {
 }
 async function checkRealDcFan(ruleEnabled = false) {
   const elements={},calls=[];
-  const get=id=>elements[id]??={textContent:"",value:"",disabled:false,hidden:id==="alarmSection",addEventListener(){},replaceChildren(){},appendChild(){}};
+  const intervals = new Map();
+  let now = Date.now();
+  let lastMeasurement = now;
+  class Clock extends Date { static now() { return now; } }
+  const element = () => ({
+    textContent: "", value: "", disabled: false, children: [], addEventListener() {},
+    replaceChildren() { this.children = []; }, appendChild(child) { this.children.push(child); }
+  });
+  const get = id => elements[id] ??= {...element(), hidden: id === "alarmSection"};
   const config={device_id:"dc-fan-01",mode:"dc",source:"device",label:"12 V DC fan",notice:"Gerçek 12 V DC fan ölçümleri. AI alarmı kapalı: model bu fanın verisiyle henüz eğitilip doğrulanmadı.",ai_ready:false,dc_fan_rule_ready:ruleEnabled,ac_simulation_ai:false,alarm_endpoint:"/api/analiz/alarmlar"};
-  const context={console,Intl,Date,URLSearchParams,AbortSignal,setInterval(){},Chart:class {constructor(el,options){this.data=options.data}update(){}},
-    document:{hidden:false,getElementById:get,createElement:()=>({})},
-    fetch:async url=>{calls.push(url);return {ok:true,json:async()=>url==="/api/config"?config:url==="/api/health"?{database:"online",subscriber:{status:"running",broker_connected:true,subscribed:true,worker_alive:true,queue:{pending:0,dead:0}},ac_detector:{status:"offline"}}:url===config.alarm_endpoint?[{kind:"high_current",alarm_type:"rule",started_at:new Date().toISOString(),ended_at:null,start_power:1.81}]:[{device_id:"dc-fan-01",source:"device",voltage:11.92,current:.152,power:1.81,created_at:new Date().toISOString(),measured_at:new Date().toISOString()}]}}};
+  const context={console,Intl,Date:Clock,URLSearchParams,AbortSignal,
+    setInterval(handler, delay) { if (delay === 5000) intervals.set(delay, handler); },
+    Chart:class {constructor(el,options){this.data=options.data}update(){}},
+    document:{hidden:false,getElementById:get,createElement:element},
+    fetch:async url=>{
+      calls.push(url);
+      return {ok:true, json:async()=>{
+        if (url === "/api/config") return config;
+        if (url === "/api/health") return {database:"online",subscriber:{status:"running",broker_connected:true,subscribed:true,worker_alive:true,queue:{pending:0,dead:0}},ac_detector:{status:"offline"}};
+        if (url === config.alarm_endpoint) return [
+          {kind:"high_current",started_at:"2026-12-08T13:47:49Z",ended_at:null,start_power:1.81},
+          {kind:"low_current",started_at:"2026-12-08T13:46:00Z",ended_at:"2026-12-08T13:46:08Z",start_power:0.1}
+        ];
+        const stamp = new Date(lastMeasurement).toISOString();
+        return [{device_id:"dc-fan-01",source:"device",voltage:11.92,current:.152,power:1.81,created_at:stamp,measured_at:stamp}];
+      }};
+    }};
   vm.runInNewContext(script,context);
   await new Promise(resolve=>setImmediate(resolve));
   assert.match(get("deviceLabel").textContent,/dc-fan-01 · 12 V DC fan · Cihaz ölçümleri/);
@@ -41,7 +63,25 @@ async function checkRealDcFan(ruleEnabled = false) {
     assert.equal(get(id).hidden,true);
   }
   assert.equal(get("alarmSection").hidden,!ruleEnabled);
-  assert.equal(get("liveAlarmStatus").textContent,ruleEnabled ? "Aktif alarm: Yüksek akım" : "Canlı alarm analizi kapalı.");
+  if (ruleEnabled) {
+    assert.match(get("liveAlarmStatus").textContent, /^Aktif alarm: Yüksek akım/);
+    assert.match(get("liveAlarmStatus").className, /is-active/);
+    const history = get("alarmList").children;
+    assert.equal(history.length, 1);
+    assert.equal(history[0].children[0].textContent, "Düşük akım");
+    assert.match(history[0].children[1].textContent, /8 sn · Başlangıç gücü 0,1 W/);
+    now += 16000;
+    intervals.get(5000)();
+    assert.match(get("liveAlarmStatus").textContent, /^Ölçüm kesildi.*16 sn/);
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.match(get("liveAlarmStatus").className, /is-unavailable/);
+    lastMeasurement = now;
+    intervals.get(5000)();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.match(get("liveAlarmStatus").textContent, /^Aktif alarm: Yüksek akım/);
+  } else {
+    assert.equal(get("liveAlarmStatus").textContent, "Canlı alarm analizi kapalı.");
+  }
   assert.ok(calls.some(url=>url.startsWith("/api/veriler?")&&url.includes("device_id=dc-fan-01")&&url.includes("source=device")));
   assert.equal(calls.includes(config.alarm_endpoint),ruleEnabled);
   assert.ok(!calls.some(url=>url.startsWith("/api/ac/")));

@@ -53,6 +53,42 @@
     button:focus-visible { outline: 3px solid #b76b00; }
     #status { line-height: 1.6; }
     #acRangeEnergy:not(:empty)::before { content: " · "; }
+
+    .fan-alarm-status {
+      border-left: 4px solid #176b91;
+      background: #f7fafc;
+      padding: 12px 16px;
+      font-weight: 600;
+      line-height: 1.5;
+    }
+
+    .fan-alarm-status.is-active { border-color: #ad351f; background: #fff0e9; color: #842718; }
+    .fan-alarm-status.is-unavailable { border-color: #a16516; background: #fff6e4; color: #69400d; }
+
+    .fan-alarm-history {
+      margin-top: 28px;
+      padding: 16px 20px;
+      background: white;
+      border-top: 2px solid #b9ccd9;
+    }
+
+    .fan-alarm-history h2 { margin: 0; font-size: 1.2rem; }
+    .fan-alarm-history ul { margin: 0; padding: 0; list-style: none; }
+    .fan-alarm-history li {
+      display: grid;
+      grid-template-columns: minmax(8rem, 1fr) 1.5fr;
+      gap: 4px 16px;
+      padding: 12px 0;
+      border-top: 1px solid #dce5ec;
+    }
+    .fan-alarm-history li:first-child { border-top: 0; }
+    .fan-alarm-history li:first-child, .fan-alarm-history h2 + p { margin-top: 12px; }
+    .fan-alarm-history li span, .fan-alarm-history p { color: #526779; }
+    .fan-alarm-history p:empty { display: none; }
+
+    @media (max-width: 480px) {
+      .fan-alarm-history li { grid-template-columns: 1fr; }
+    }
   </style>
 </head>
 
@@ -132,6 +168,7 @@
     let currentConfig = null;
     let lastHealth = null;
     let lastMeasurementTime = null;
+    let fanAlarmStatus = {message: "Fan alarmı kontrol ediliyor.", state: ""};
     let lastHistoryRequest = null;
     let lastHourlyEnergyRequest = null;
 
@@ -249,6 +286,7 @@
       const threshold = currentConfig?.stale_after_seconds ?? 15;
       document.getElementById("deviceFreshness").textContent =
         ageSeconds > threshold ? `Cihaz çevrimdışı olabilir · son veri ${Math.floor(ageSeconds)} sn önce` : "";
+      if (currentConfig?.dc_fan_rule_ready) renderFanAlarmStatus();
     }
 
     function fetchMeasurements(url) {
@@ -324,14 +362,21 @@
         hourlyEnergy.hidden = !isDc;
         const rangeEnergy = isDc ? dcRangeEnergy : document.getElementById("acRangeEnergy");
         const alarmsReady = monitorConfig.ai_ready || monitorConfig.dc_fan_rule_ready;
-        document.getElementById("alarmSection").hidden = !alarmsReady;
+        const alarmSection = document.getElementById("alarmSection");
+        alarmSection.hidden = !alarmsReady;
+        alarmSection.className = monitorConfig.dc_fan_rule_ready ? "fan-alarm-history" : "";
         document.getElementById("alarmHeading").textContent = monitorConfig.dc_fan_rule_ready
-          ? "DC fan alarmları · Son 10 dakika"
+          ? "Tamamlanan fan alarmları · Son 10 dakika"
           : "Son tamamlanan alarmlar";
         alarmEndpoint = monitorConfig.alarm_endpoint || "/api/analiz/alarmlar";
         document.getElementById("analysisNotice").textContent = monitorConfig.mode === "ac"
           ? (monitorConfig.ac_simulation_ai ? "Deneysel AC simülasyon analizi açık. Yanlış alarm üretebilir; gerçek cihaz modeli değildir." : "AC simülasyon modeli eğitildi. Canlı analiz henüz etkin değil; gerçek cihaz için doğrulanmadı.")
           : (monitorConfig.notice || "5 V DC simülasyon deneyi. Model yalnızca bu deney için değerlendirilmiştir.");
+        if (monitorConfig.dc_fan_rule_ready && !currentConfig?.dc_fan_rule_ready) {
+          setFanAlarmStatus("Fan alarmı kontrol ediliyor.");
+        } else if (currentConfig?.dc_fan_rule_ready && !monitorConfig.dc_fan_rule_ready) {
+          document.getElementById("liveAlarmStatus").className = "";
+        }
         currentConfig = monitorConfig;
         renderAnalysisStatus();
         if (alarmsReady) loadAlarms();
@@ -464,6 +509,7 @@
     loadMeasurement();
     setInterval(() => {
       if (!document.hidden) {
+        if (currentConfig?.dc_fan_rule_ready) renderFanAlarmStatus();
         loadMeasurement(false);
       }
     }, 5000);   
@@ -485,7 +531,9 @@
         if (sub.terminal_error) document.getElementById("connectionStatus").textContent += " · Köprü hatası: yeniden başlatmadan önce disk/kuyruk durumunu kontrol et.";
       } catch {
         document.getElementById("connectionStatus").textContent = "Bağlantı bilgisi alınamadı. Görünen değerler güncel olmayabilir.";
-        document.getElementById("liveAlarmStatus").textContent = "Analiz durumu bilinmiyor.";
+        if (!currentConfig?.dc_fan_rule_ready) {
+          document.getElementById("liveAlarmStatus").textContent = "Analiz durumu bilinmiyor.";
+        }
       } finally { loadingHealth = false; }
     }
     loadHealth();
@@ -494,6 +542,52 @@
 
     function fanAlarmKind(alarm) {
       return alarm.kind === "high_current" ? "Yüksek akım" : "Düşük akım";
+    }
+
+    function setFanAlarmStatus(message, state = "") {
+      fanAlarmStatus = {message, state};
+      renderFanAlarmStatus();
+    }
+
+    function renderFanAlarmStatus() {
+      const banner = document.getElementById("liveAlarmStatus");
+      const age = (Date.now() - lastMeasurementTime) / 1000;
+      let {message, state} = fanAlarmStatus;
+      if (!Number.isFinite(lastMeasurementTime)) {
+        message = "Fan ölçümü bekleniyor.";
+        state = "is-unavailable";
+      } else if (age > (currentConfig?.stale_after_seconds ?? 15)) {
+        message = `Ölçüm kesildi · Son veri ${Math.floor(age)} sn önce.`;
+        state = "is-unavailable";
+      }
+      banner.className = state ? `fan-alarm-status ${state}` : "fan-alarm-status";
+      if (banner.textContent !== message) banner.textContent = message;
+    }
+
+    function renderFanAlarmHistory(alarms, list, status) {
+      const active = alarms.find(alarm => alarm.ended_at === null);
+      const completed = alarms.filter(alarm => alarm.ended_at !== null);
+      if (active) {
+        const started = new Date(active.started_at).toLocaleTimeString("tr-TR");
+        setFanAlarmStatus(`Aktif alarm: ${fanAlarmKind(active)} · ${started} itibarıyla`, "is-active");
+      } else {
+        setFanAlarmStatus("Aktif fan alarmı yok.");
+      }
+
+      for (const alarm of completed) {
+        const start = new Date(alarm.started_at);
+        const duration = formatter.format((new Date(alarm.ended_at) - start) / 1000);
+        const power = formatter.format(alarm.start_power);
+        const item = document.createElement("li");
+        const kind = document.createElement("strong");
+        kind.textContent = fanAlarmKind(alarm);
+        const details = document.createElement("span");
+        details.textContent = `${start.toLocaleTimeString("tr-TR")} · ${duration} sn · Başlangıç gücü ${power} W`;
+        item.appendChild(kind);
+        item.appendChild(details);
+        list.appendChild(item);
+      }
+      status.textContent = completed.length ? "" : "Son 10 dakikada tamamlanan alarm yok.";
     }
 
     async function loadAlarms() {
@@ -514,9 +608,8 @@
         list.replaceChildren();
 
         if (currentConfig?.dc_fan_rule_ready) {
-          const active = alarms.find(alarm => alarm.ended_at === null);
-          document.getElementById("liveAlarmStatus").textContent =
-            active ? `Aktif alarm: ${fanAlarmKind(active)}` : "Aktif DC fan alarmı yok.";
+          renderFanAlarmHistory(alarms, list, status);
+          return;
         }
         for (const alarm of alarms) {
           const start = new Date(alarm.started_at);
@@ -535,7 +628,7 @@
         status.textContent = alarms.length ? "" : "Henüz tamamlanan alarm yok.";
       } catch {
         if (currentConfig?.dc_fan_rule_ready) {
-          document.getElementById("liveAlarmStatus").textContent = "DC fan alarm durumu bilinmiyor.";
+          setFanAlarmStatus("Fan alarm durumu alınamadı.", "is-unavailable");
         }
         status.textContent = "Alarmlar yenilenemedi. Liste güncel olmayabilir.";
       } finally {

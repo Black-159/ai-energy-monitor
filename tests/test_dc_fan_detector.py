@@ -1,8 +1,10 @@
 from datetime import datetime, timedelta, timezone
+import json
+from pathlib import Path
 import unittest
 
 from analysis.dc_fan_detector import CurrentBand, Sample, detect
-from analysis.validate_dc_fan import Label, replay
+from analysis.validate_dc_fan import Label, replay, timestamp
 
 START = datetime(2026, 12, 8, 13, tzinfo=timezone.utc)
 SECOND = timedelta(seconds=1)
@@ -13,6 +15,33 @@ def samples(*measurements):
 
 
 class FanDetectionTests(unittest.TestCase):
+    def test_recorded_experiment_matches_fixed_rule_without_false_alarms(self):
+        fixture = Path(__file__).resolve().parents[1] / "docs" / "dc_fan_deney_2026-12-08.json"
+        rows = json.loads(fixture.read_text(encoding="utf-8"))
+        start = timestamp("2026-12-08T15:51:00")
+        end = timestamp("2026-12-08T16:24:18")
+        recorded = [Sample.from_row(row) for row in rows]
+        alarms = detect([sample for sample in recorded if start <= sample.at < end],
+                        CurrentBand(.08910, .12214), observed_until=end)
+        events = [("16:21:30", 10), ("16:22:10", 10), ("16:22:50", 10),
+                  ("16:23:30", 3), ("16:24:10", 3)]
+        self.assertEqual(len(alarms), len(events))
+        for alarm, (event_time, duration) in zip(alarms, events):
+            with self.subTest(event=event_time):
+                event_start = timestamp("2026-12-08T" + event_time)
+                self.assertEqual(alarm.kind, "high_current")
+                self.assertGreaterEqual(alarm.start.at, event_start - SECOND)
+                self.assertGreaterEqual(alarm.detected_at, event_start)
+                self.assertLessEqual(alarm.detected_at, event_start + (duration + 1) * SECOND)
+                self.assertIsNotNone(alarm.ended_at)
+
+    def test_replay_reports_largest_measurement_gap(self):
+        rows = samples((0, .102), (2, .102), (10, .102))
+        passed, band, report = replay(rows, START, START + 11 * SECOND, [], START + 12 * SECOND)
+        self.assertFalse(passed)
+        self.assertIsNone(band)
+        self.assertIn("16:00:02 – 16:00:10 (TSİ), 8.00 sn.", "\n".join(report))
+
     def test_short_stop_and_brake_are_detected_but_isolated_spike_is_not(self):
         rows = samples(
             (0, .102), (1, .139), (2, .102), (3, .125), (4, .125),
