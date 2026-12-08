@@ -2,8 +2,9 @@ from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
-from analysis.dc_fan_detector import CurrentBand, Sample, detect
+from analysis.dc_fan_detector import CurrentBand, Sample, detect, read_completed_alarms
 from analysis.validate_dc_fan import Label, replay, timestamp
 
 START = datetime(2026, 12, 8, 13, tzinfo=timezone.utc)
@@ -15,6 +16,32 @@ def samples(*measurements):
 
 
 class FanDetectionTests(unittest.TestCase):
+    def test_weekly_history_keeps_completed_alarms_and_ignores_active_alarm(self):
+        now = START + timedelta(days=7)
+        band = CurrentBand(.090, .120)
+        rows = [
+            *samples((10, .140), (11, .140), (12, .101)),
+            *samples((1800, .140), (1801, .100), (1801.5, .140), (1802, .100)),
+            Sample(now - 9 * SECOND, .070, .8),
+            Sample(now - 8 * SECOND, .070, .8),
+            Sample(now - 3 * SECOND, .140, 1.68),
+            Sample(now - 2 * SECOND, .140, 1.68),
+        ]
+        candidates = [row.at for row in reversed(rows) if band.classify(row.current)]
+
+        def read_window(database, start, end):
+            return [row for row in rows if start <= row.at < end]
+
+        with (patch("analysis.dc_fan_detector.excursion_times", return_value=candidates),
+              patch("analysis.dc_fan_detector.read_samples", side_effect=read_window)):
+            history = read_completed_alarms(None, START, now, band, limit=100,
+                                            stale_after=15 * SECOND)
+        self.assertEqual(history, [alarm for alarm in reversed(
+            detect(rows, band, observed_until=now, stale_after=15 * SECOND)
+        ) if alarm.ended_at is not None])
+        self.assertEqual([alarm.start.at for alarm in history], [now - 9 * SECOND, START + 10 * SECOND])
+        self.assertEqual([alarm.as_dict()["start_current"] for alarm in history], [.070, .140])
+
     def test_recorded_experiment_matches_fixed_rule_without_false_alarms(self):
         fixture = Path(__file__).resolve().parents[1] / "docs" / "dc_fan_deney_2026-12-08.json"
         rows = json.loads(fixture.read_text(encoding="utf-8"))
