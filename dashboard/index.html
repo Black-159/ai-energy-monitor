@@ -97,6 +97,7 @@
         <option value="168">Son 7 gün</option>
       </select>
     </p>
+    <p id="hourlyEnergy" role="status" hidden></p>
     <p id="rangeEnergy" role="status" hidden></p>
     <button id="refresh" type="button">Verileri yenile</button>
         <h2>Güç geçmişi</h2>
@@ -132,6 +133,7 @@
     let lastHealth = null;
     let lastMeasurementTime = null;
     let lastHistoryRequest = null;
+    let lastHourlyEnergyRequest = null;
 
     function renderAnalysisStatus() {
       const element = document.getElementById("liveAlarmStatus");
@@ -279,22 +281,22 @@
       }
     }
 
-    async function loadRangeEnergy(params, element) {
+    async function loadRangeEnergy(params, element, label = "Seçilen aralık") {
       try {
         const response = await fetchMeasurements(`/api/ozet?${params}`);
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const summary = await response.json();
         if (summary.measurement_count === 0) {
-          element.textContent = "Seçilen aralıkta ölçüm yok.";
+          element.textContent = `${label}: Ölçüm yok.`;
           return;
         }
 
-        element.textContent = `Seçilen aralık: ${formatter.format(summary.energy_wh)} Wh · ort ${formatter.format(summary.avg_power)} W · maks ${formatter.format(summary.max_power)} W`;
+        element.textContent = `${label}: ${formatter.format(summary.energy_wh)} Wh · ort ${formatter.format(summary.avg_power)} W · maks ${formatter.format(summary.max_power)} W`;
         if (summary.cost_tl != null) {
           element.textContent += ` · ≈ ${summary.cost_tl.toLocaleString("tr-TR", {maximumFractionDigits: 4})} TL`;
         }
       } catch {
-        element.textContent = "Seçilen aralığın enerji özeti alınamadı.";
+        element.textContent = `${label}: Enerji özeti alınamadı.`;
       }
     }
 
@@ -317,7 +319,9 @@
           document.getElementById(id).hidden = isDc;
         }
         const dcRangeEnergy = document.getElementById("rangeEnergy");
-        dcRangeEnergy.hidden = !isDc || hours === "";
+        dcRangeEnergy.hidden = !isDc || hours === "" || hours === "1";
+        const hourlyEnergy = document.getElementById("hourlyEnergy");
+        hourlyEnergy.hidden = !isDc;
         const rangeEnergy = isDc ? dcRangeEnergy : document.getElementById("acRangeEnergy");
         const alarmsReady = monitorConfig.ai_ready || monitorConfig.dc_fan_rule_ready;
         document.getElementById("alarmSection").hidden = !alarmsReady;
@@ -347,7 +351,16 @@
         lastMeasurementTime = latestTimestamp == null ? null : new Date(latestTimestamp).getTime();
         renderDeviceFreshness();
 
-        let rangeRequest;
+        const summaryRequests = [];
+        if (isDc) {
+          const hourlyParams = new URLSearchParams(params);
+          hourlyParams.set("hours", "1");
+          const key = hourlyParams.toString();
+          if (forceHistory || lastHourlyEnergyRequest?.key !== key || Date.now() - lastHourlyEnergyRequest.at >= 60000) {
+            lastHourlyEnergyRequest = {key, at: Date.now()};
+            summaryRequests.push(loadRangeEnergy(hourlyParams, hourlyEnergy, "Son 1 saat tüketimi"));
+          }
+        }
         if (hours === "") {
           lastHistoryRequest = null;
           rangeEnergy.textContent = "";
@@ -358,7 +371,8 @@
           const key = params.toString();
           if (forceHistory || lastHistoryRequest?.key !== key || Date.now() - lastHistoryRequest.at >= 60000) {
             lastHistoryRequest = {key, at: Date.now()};
-            rangeRequest = Promise.all([loadHistory(params, Number(hours)), loadRangeEnergy(params, rangeEnergy)]);
+            summaryRequests.push(loadHistory(params, Number(hours)));
+            if (!isDc || hours !== "1") summaryRequests.push(loadRangeEnergy(params, rangeEnergy));
           }
         }
 
@@ -372,7 +386,7 @@
           document.getElementById("timestamp").textContent =
             "Sunucuya kayıt: —";
           status.textContent = "Bu cihaz için kayıt bulunamadı.";
-          await rangeRequest;
+          await Promise.all(summaryRequests);
           return;
         }
 
@@ -429,7 +443,7 @@
           }
         }
 
-        await rangeRequest;
+        await Promise.all(summaryRequests);
       } catch (error) {
         status.textContent =
           `Veriler yenilenemedi. Görünen değerler güncel olmayabilir. ${error.message}`;

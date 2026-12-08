@@ -22,6 +22,7 @@ async function check(acEnabled, source="simulator") {
     assert.equal(get(id).hidden,false);
   }
   assert.equal(get("rangeEnergy").hidden,true);
+  assert.equal(get("hourlyEnergy").hidden,true);
 }
 async function checkRealDcFan(ruleEnabled = false) {
   const elements={},calls=[];
@@ -83,8 +84,9 @@ async function checkDcFanHistory() {
           : {ok: false, status: 503};
       }
       if (pathname === "/api/ozet") {
-        assert.equal(searchParams.get("hours"), "24");
-        return ok({measurement_count: 100, energy_wh: 1.8, avg_power: 1.5, max_power: 2.1, cost_tl: .0045});
+        const hours = searchParams.get("hours");
+        assert.ok(hours === "1" || hours === "24");
+        return ok({measurement_count: 100, energy_wh: hours === "1" ? 0.6 : 1.8, avg_power: 1.5, max_power: 2.1, cost_tl: .0045});
       }
       assert.equal(pathname, "/api/veriler");
       assert.equal(searchParams.get("limit"), "20");
@@ -94,7 +96,10 @@ async function checkDcFanHistory() {
   vm.runInNewContext(script, context);
   await new Promise(resolve => setImmediate(resolve));
   assert.match(get("deviceFreshness").textContent, /Cihaz çevrimdışı olabilir · son veri 20 sn önce/);
-  assert.ok(!calls.some(url => url.startsWith("/api/ozet?") || url.startsWith("/api/veriler/ozet?")));
+  assert.ok(!calls.some(url => url.startsWith("/api/veriler/ozet?")));
+  assert.ok(calls.some(url => url.startsWith("/api/ozet?") && url.includes("hours=1")));
+  assert.equal(get("hourlyEnergy").hidden,false);
+  assert.match(get("hourlyEnergy").textContent, /Son 1 saat tüketimi: 0,6 Wh/);
   assert.equal(chart.data.datasets[0].data[0].y, 1.8);
   const mqttStatus = get("connectionStatus").textContent;
   assert.match(mqttStatus, /MQTT/);
@@ -105,6 +110,7 @@ async function checkDcFanHistory() {
   assert.equal(chart.data.datasets[0].spanGaps, 300000);
   assert.match(get("power").textContent, /1,8 W/);
   assert.equal(get("rangeEnergy").hidden,false);
+  assert.match(get("hourlyEnergy").textContent, /Son 1 saat tüketimi: 0,6 Wh/);
   assert.match(get("rangeEnergy").textContent, /Seçilen aralık: 1,8 Wh · ort 1,5 W · maks 2,1 W · ≈ 0,0045 TL/);
   assert.equal(get("chartWarning").textContent, "");
 
