@@ -107,7 +107,7 @@
     <p id="chartStatus" role="status"></p>
     <p id="chartWarning" role="status"></p>
     <section id="alarmSection" hidden>
-      <h2>Son tamamlanan alarmlar</h2>
+      <h2 id="alarmHeading">Son tamamlanan alarmlar</h2>
       <p id="alarmStatus" role="status"></p>
       <ul id="alarmList"></ul>
     </section>
@@ -134,6 +134,7 @@
     function renderAnalysisStatus() {
       const element = document.getElementById("liveAlarmStatus");
       // AC dışındaki profillerde AC analiz süreci gösterilmez; gerçek DC cihazda AI alarmı kapalıdır.
+      if (currentConfig?.dc_fan_rule_ready) return;
       if (currentConfig && currentConfig.mode !== "ac") {
         element.textContent = currentConfig.ai_ready ? "" : "Canlı alarm analizi kapalı.";
         return;
@@ -207,7 +208,7 @@
                   }
                 },
                 y: {
-                  beginAtZero: true,
+                  beginAtZero: currentConfig?.mode !== "dc" || currentConfig.source !== "device",
                   title: {
                     display: true,
                     text: "Güç (W)"
@@ -310,14 +311,18 @@
         const monitorConfig = await fetch("/api/config", {cache: "no-store", signal: AbortSignal.timeout(10000)}).then(r => { if (!r.ok) throw new Error("Ayar okunamadı"); return r.json(); });
         document.getElementById("deviceLabel").textContent = `Cihaz: ${monitorConfig.device_id} · ${monitorConfig.label}`;
         document.getElementById("deviceLabel").textContent += monitorConfig.source === "simulator" ? " · Simülasyon" : " · Cihaz ölçümleri";
-        document.getElementById("alarmSection").hidden = !monitorConfig.ai_ready;
+        const alarmsReady = monitorConfig.ai_ready || monitorConfig.dc_fan_rule_ready;
+        document.getElementById("alarmSection").hidden = !alarmsReady;
+        document.getElementById("alarmHeading").textContent = monitorConfig.dc_fan_rule_ready
+          ? "DC fan alarmları · Son 10 dakika"
+          : "Son tamamlanan alarmlar";
         alarmEndpoint = monitorConfig.alarm_endpoint || "/api/analiz/alarmlar";
         document.getElementById("analysisNotice").textContent = monitorConfig.mode === "ac"
           ? (monitorConfig.ac_simulation_ai ? "Deneysel AC simülasyon analizi açık. Yanlış alarm üretebilir; gerçek cihaz modeli değildir." : "AC simülasyon modeli eğitildi. Canlı analiz henüz etkin değil; gerçek cihaz için doğrulanmadı.")
           : (monitorConfig.notice || "5 V DC simülasyon deneyi. Model yalnızca bu deney için değerlendirilmiştir.");
         currentConfig = monitorConfig;
         renderAnalysisStatus();
-        if (monitorConfig.ai_ready) loadAlarms();
+        if (alarmsReady) loadAlarms();
         const params = new URLSearchParams({
           device_id: monitorConfig.device_id,
           source: monitorConfig.source
@@ -465,6 +470,10 @@
     setInterval(() => {if (!document.hidden) loadHealth();}, 10000);
     let loadingAlarms = false;
 
+    function fanAlarmKind(alarm) {
+      return alarm.kind === "high_current" ? "Yüksek akım" : "Düşük akım";
+    }
+
     async function loadAlarms() {
       if (loadingAlarms || document.getElementById("alarmSection").hidden) return;
       loadingAlarms = true;
@@ -482,22 +491,30 @@
         const alarms = await response.json();
         list.replaceChildren();
 
+        if (currentConfig?.dc_fan_rule_ready) {
+          const active = alarms.find(alarm => alarm.ended_at === null);
+          document.getElementById("liveAlarmStatus").textContent =
+            active ? `Aktif alarm: ${fanAlarmKind(active)}` : "Aktif DC fan alarmı yok.";
+        }
         for (const alarm of alarms) {
           const start = new Date(alarm.started_at);
-          const end = new Date(alarm.ended_at);
-          const seconds = (end - start) / 1000;
-          const kind = alarm.alarm_type === "ai" ? "AI sapması" : "Güç eşiği";
+          const end = alarm.ended_at === null ? null : new Date(alarm.ended_at);
+          const duration = end ? `${formatter.format((end - start) / 1000)} sn` : "Aktif";
+          const kind = alarm.kind ? fanAlarmKind(alarm) : (alarm.alarm_type === "ai" ? "AI sapması" : "Güç eşiği");
 
           const item = document.createElement("li");
           item.textContent =
             `${kind} · ${start.toLocaleString("tr-TR")} · ` +
-            `${formatter.format(seconds)} sn · Başlangıç: ` +
+            `${duration} · Başlangıç: ` +
             `${formatter.format(alarm.start_power)} W`;
           list.appendChild(item);
         }
 
         status.textContent = alarms.length ? "" : "Henüz tamamlanan alarm yok.";
       } catch {
+        if (currentConfig?.dc_fan_rule_ready) {
+          document.getElementById("liveAlarmStatus").textContent = "DC fan alarm durumu bilinmiyor.";
+        }
         status.textContent = "Alarmlar yenilenemedi. Liste güncel olmayabilir.";
       } finally {
         loadingAlarms = false;

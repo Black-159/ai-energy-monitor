@@ -4,10 +4,12 @@ import json
 import os
 import sys
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
 import test_read_api
+from analysis.dc_fan_detector import CurrentBand, Sample
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "mqtt"))
@@ -81,6 +83,26 @@ class RealDcApiTests(unittest.TestCase):
         with patch.object(self.module, "AC_SIMULATION_AI", True):
             self.assertEqual(self.client.get("/api/ac/olcumler").status_code, 503)
         self.assertEqual(self.requests, [])
+
+    def test_verified_rule_serves_active_and_completed_fan_alarms(self):
+        self.use_profile("dc", FAN_ID, "device")
+        start = datetime.now(timezone.utc) - timedelta(seconds=5)
+        samples = [
+            Sample(start + timedelta(seconds=i), current, current * 12)
+            for i, current in enumerate((0.130, 0.130, 0.102, 0.060, 0.060, 0.060))
+        ]
+        with patch.object(self.module, "verified_band", return_value=CurrentBand(0.094, 0.110)):
+            with patch.object(self.module, "read_samples", return_value=samples):
+                config = self.client.get("/api/config").json()
+                response = self.client.get("/api/analiz/alarmlar")
+        self.assertTrue(config["dc_fan_rule_ready"])
+        self.assertFalse(config["ai_ready"])
+        self.assertEqual(response.status_code, 200)
+        active, completed = response.json()
+        self.assertEqual(active["kind"], "low_current")
+        self.assertIsNone(active["ended_at"])
+        self.assertEqual(completed["kind"], "high_current")
+        self.assertIsNotNone(completed["ended_at"])
 
     def test_fan_measurement_is_stored_with_device_and_source(self):
         response = self.client.post("/api/veri-ekle", json=json.loads(fan_payload()))

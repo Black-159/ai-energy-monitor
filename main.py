@@ -12,6 +12,7 @@ from uuid import UUID
 from supabase import create_client, Client
 from measurement_schema import Measurement
 from settings import DEVICE_ID, SOURCE, MODE, AC_SIMULATION_AI, LEGACY_DC_DEVICE, DEVICE_STALE_SECONDS, validate_profile
+from analysis.dc_fan_detector import LIVE_WINDOW, detect, read_samples, verified_band
 from ac_api import register_ac_routes
 from ac_contract import model_info
 
@@ -237,6 +238,17 @@ def save_anomaly_event(event: AnomalyEvent):
 def list_anomaly_events(limit: int = Query(default=10, ge=1, le=100)):
     if MODE == "ac":
         return []
+    band = verified_band(MODE, DEVICE_ID, SOURCE)
+    if band is not None:
+        now = datetime.now(timezone.utc)
+        try:
+            samples = read_samples(supabase, now - LIVE_WINDOW, now)
+        except (APIError, httpx.RequestError, ValueError, TypeError, KeyError) as error:
+            raise HTTPException(502, "DC fan ölçümleri okunamadı.") from error
+        alarms = detect(
+            samples, band, observed_until=now, stale_after=timedelta(seconds=DEVICE_STALE_SECONDS),
+        )
+        return [alarm.as_dict() for alarm in reversed(alarms[-limit:])]
     require_dc_analysis()
     try:
         response = (
@@ -262,7 +274,11 @@ def get_monitor_config():
         # Gerçek DC cihazda AI alarmı, model o cihazın verisiyle eğitilip doğrulanana kadar kapalı.
         notice=("5 V DC simülasyon deneyi. Model yalnızca bu deney için değerlendirilmiştir." if dc_simulation
                 else "Gerçek 12 V DC fan ölçümleri. AI alarmı kapalı: model bu fanın verisiyle henüz eğitilip doğrulanmadı.")
-    return {"device_id":DEVICE_ID,"source":SOURCE,"mode":MODE,
+    rule_ready = verified_band(MODE, DEVICE_ID, SOURCE) is not None
+    if rule_ready:
+        notice = "12 V DC fan akım alarmı açık. Son 10 dakikadaki alarmlar gösterilir."
+    return {**({"dc_fan_rule_ready": True} if rule_ready else {}),
+            "device_id":DEVICE_ID,"source":SOURCE,"mode":MODE,
             "label":validate_profile(MODE,DEVICE_ID,SOURCE),"notice":notice,
             "ai_ready":ac_ready or dc_simulation,
             "ac_simulation_ai":ac_ready,"ac_model_id":info["model_id"] if ac_ready else None,
