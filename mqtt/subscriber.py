@@ -70,6 +70,15 @@ def main():
                     stopping.wait(.2 if result!="idle" else .5)
         except Exception:
             state["status"]="worker_error";state["terminal_error"]="worker_error";stopping.set()
+
+    def publish_status():
+        queue = outbox.counts()
+        try:
+            snapshot("subscriber", **state, queue=queue, worker_alive=thread.is_alive())
+        except PermissionError:
+            # Windows can deny replacement while another process reads the status file.
+            print("DURUM DOSYASI YAZILAMADI: olcum aktarimi etkilenmedi.", file=sys.stderr, flush=True)
+
     client.on_connect=on_connect;client.on_subscribe=on_subscribe
     client.on_disconnect=on_disconnect;client.on_message=on_message
     with process_lock("subscriber-"+identity):
@@ -78,12 +87,12 @@ def main():
             client.connect_async(BROKER,PORT,60);client.loop_start()
             print("Broker baglantisi bekleniyor...",flush=True)
             while not stopping.wait(2):
-                snapshot("subscriber",**state,queue=outbox.counts(),worker_alive=thread.is_alive())
+                publish_status()
         except KeyboardInterrupt:pass
         finally:
             stopping.set();client.disconnect();client.loop_stop();thread.join(timeout=15)
             state["status"]="stopped"
-            snapshot("subscriber",**state,queue=outbox.counts(),worker_alive=thread.is_alive())
+            publish_status()
             print("Subscriber durdu. Bekleyen olcumler diskte saklandi.",flush=True)
 
 if __name__=="__main__":main()
