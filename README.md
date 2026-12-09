@@ -171,6 +171,19 @@ Bu komut yapılandırılan sohbete bir test mesajı gönderir.
 
 ### DC fan deneyi
 
+Canlı deney için sistemi başlattıktan sonra ayrı bir PowerShell'de:
+
+```powershell
+& .\.venv\Scripts\python.exe -m analysis.run_experiment
+```
+
+Araç güncel fan ölçümünü kontrol eder, 30 dakikalık normal çalışmayı zamanlar
+ve üç fren ile iki durdurmanın başlangıç anlarını Enter ile kaydeder.
+Oturum JSON'u ve doğrulama raporu `runtime/fan-experiments` altında oluşur.
+Tamamlanmış oturumu tekrar doğrulamak için `--session <session.json>` kullanın.
+Kılavuzlu deney rapor üretir. Alarm kuralını etkinleştirmek için aşağıdaki
+doğrudan doğrulama komutunun canlı ölçüm seçeneği kullanılır.
+
 Başlangıç ve olay saatlerini Türkiye saatiyle girin. Canlı ölçümlerle başarılı
 doğrulama, yerel `analysis/dc_fan_rule.json` dosyasını üretir.
 Kaydedilmiş deneyi cihaz olmadan yinelemek için araca `--measurements` ile

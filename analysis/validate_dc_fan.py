@@ -11,6 +11,9 @@ from analysis.dc_fan_detector import (
 
 TR = timezone(timedelta(hours=3))
 SECOND = timedelta(seconds=1)
+NORMAL_MINUTES = 30
+BRAKE_SECONDS = 10
+TAIL_SECONDS = 5
 REPORT = Path(__file__).resolve().parents[1] / "docs" / "dc_fan_anomaly_report.md"
 
 
@@ -90,17 +93,17 @@ def timestamp(value):
     return parsed.replace(tzinfo=TR) if parsed.utcoffset() is None else parsed
 
 
-def main():
+def main(argv=None, *, report_path=None, activate=True):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--normal", nargs=2, type=timestamp, required=True)
     parser.add_argument("--fren", action="append", type=timestamp, required=True)
     parser.add_argument("--durdurma", action="append", nargs=2, metavar=("ISO_TIME", "SECONDS"), required=True)
     parser.add_argument("--measurements", type=Path, help="Supabase satırlarının JSON dışa aktarımı")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     start, normal_end = args.normal
-    if normal_end - start < timedelta(minutes=30) or len(args.fren) != 3 or len(args.durdurma) != 2:
+    if normal_end - start < timedelta(minutes=NORMAL_MINUTES) or len(args.fren) != 3 or len(args.durdurma) != 2:
         parser.error("30 dk normal çalışma, üç fren ve iki durdurma gerekli.")
-    labels = [Label(f"Fren {i}", at, timedelta(seconds=10)) for i, at in enumerate(args.fren, 1)]
+    labels = [Label(f"Fren {i}", at, timedelta(seconds=BRAKE_SECONDS)) for i, at in enumerate(args.fren, 1)]
     for i, (at, seconds) in enumerate(args.durdurma, 1):
         if seconds not in {"2", "3"}:
             parser.error("Durdurma süresi 2 veya 3 saniye olmalı.")
@@ -111,7 +114,7 @@ def main():
         right.start <= left.start + left.duration + SECOND for left, right in adjacent
     ):
         parser.error("Olaylar normal aralıktan sonra ve birbirinden ayrı olmalı.")
-    end = labels[-1].start + labels[-1].duration + 5 * SECOND
+    end = labels[-1].start + labels[-1].duration + TAIL_SECONDS * SECOND
     try:
         if args.measurements:
             samples = [
@@ -133,14 +136,14 @@ def main():
             raise
         passed, band, results = False, None, [f"Supabase ölçümleri okunamadı ({type(error).__name__})."]
     status = "Başarılı" if passed else "Başarısız. Alarm kuralı oluşturulmadı."
-    REPORT.write_text("\n".join(["# DC fan anomali doğrulaması", "", status, "", *results, ""]), encoding="utf-8")
-    if passed and not args.measurements:
+    (report_path or REPORT).write_text("\n".join(["# DC fan anomali doğrulaması", "", status, "", *results, ""]), encoding="utf-8")
+    if passed and activate and not args.measurements:
         temporary = RULE_FILE.with_suffix(".tmp")
         temporary.write_text(json.dumps(dict(
             verification="passed", version=1, low_a=band.low, high_a=band.high,
         ), indent=2) + "\n", encoding="utf-8")
         temporary.replace(RULE_FILE)
-    elif passed:
+    elif passed and args.measurements and activate:
         print("Dışa aktarılan veriyle doğrulama başarılı. Canlı etkinleştirme için Supabase üzerinden tekrar çalıştırın.")
     print(status)
     return 0 if passed else 1
