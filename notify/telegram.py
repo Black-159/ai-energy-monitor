@@ -41,6 +41,12 @@ def configure_store(db, chat_id, now):
     return db.execute("SELECT since FROM subscriptions WHERE chat_id = ?", (chat_id,)).fetchone()[0]
 
 
+def alarm_message(kind, current_a, title, timestamp):
+    label = "Yüksek akım" if kind == "high_current" else "Düşük akım"
+    clock = datetime.fromisoformat(timestamp).astimezone(TR).strftime("%d.%m.%Y %H:%M:%S")
+    return f"{FAN_ID} | {title}\n{label} | Başlangıç akımı {current_a * 1000:.1f} mA\n{clock} TSİ"
+
+
 def queue_notifications(db, chat_id, since, alarms, observed_at):
     window_start = observed_at - LIVE_WINDOW
     with db:
@@ -67,15 +73,12 @@ def queue_notifications(db, chat_id, since, alarms, observed_at):
                 if previous is None:
                     continue
                 start = previous[0]
-            current = f"{alarm['start_current'] * 1000:.1f} mA"
-            label = "Yüksek akım" if kind == "high_current" else "Düşük akım"
             phases = [("start", detected, "Alarm başladı")]
             if alarm["ended_at"] is not None:
                 phases.append(("end", utc_stamp(alarm["ended_at"]), "Alarm tamamlandı"))
             for phase, occurred_at, title in phases:
                 shown_at = start if phase == "start" else occurred_at
-                clock = datetime.fromisoformat(shown_at).astimezone(TR).strftime("%d.%m.%Y %H:%M:%S")
-                message = f"{FAN_ID} | {title}\n{label} | Başlangıç akımı {current}\n{clock} TSİ"
+                message = alarm_message(kind, alarm["start_current"], title, shown_at)
                 db.execute("""
                     INSERT OR IGNORE INTO notifications
                         (chat_id, alarm_start, kind, phase, occurred_at, message)
@@ -161,22 +164,27 @@ def main():
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--check-config", action="store_true")
     action.add_argument("--test", action="store_true")
+    action.add_argument("--test-high-current", action="store_true", help="Yüksek akım alarmı biçiminde test mesajı gönder.")
     args = parser.parse_args()
     try:
         config = bot_config()
     except ValueError as error:
         parser.exit(2, f"{error}\n")
     if config is None:
-        if args.test:
+        if args.test or args.test_high_current:
             parser.exit(3, "Telegram kapalı. DC fan profilini ve yerel .env ayarlarını kontrol edin.\n")
         raise SystemExit(3)
     token, chat_id = config
     if args.check_config:
         return
-    if args.test:
+    if args.test or args.test_high_current:
+        message = f"{FAN_ID} | Telegram test bildirimi"
+        if args.test_high_current:
+            message = "[TEST] " + alarm_message("high_current", .198, "Alarm başladı",
+                                                datetime.now(timezone.utc).isoformat())
         try:
             with httpx.Client(timeout=8, trust_env=False) as client:
-                response = send_message(client, token, chat_id, f"{FAN_ID} | Telegram test bildirimi")
+                response = send_message(client, token, chat_id, message)
                 if not response.is_success or response.json().get("ok") is not True:
                     parser.exit(1, f"Telegram test mesajı gönderilemedi (HTTP {response.status_code}).\n")
         except (httpx.HTTPError, ValueError, AttributeError):

@@ -8,10 +8,29 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+import httpx
+
 from analysis import run_experiment, validate_dc_fan
 
 
 class RunExperimentTests(unittest.TestCase):
+    def test_preflight_reports_clock_skew_for_current_measurement(self):
+        clock = validate_dc_fan.timestamp("2026-12-09T03:00:00+03:00")
+
+        def respond(request):
+            if request.url.path == "/api/config":
+                return httpx.Response(200, json={"mode": "dc", "device_id": "dc-fan-01", "source": "device"})
+            return httpx.Response(200, json=[{
+                "measured_at": "2026-12-09T03:00:06.4+03:00",
+                "created_at": "2026-12-09T03:00:07+03:00",
+            }])
+
+        client = httpx.Client(base_url="http://127.0.0.1:8000", transport=httpx.MockTransport(respond))
+        with (patch.object(run_experiment.httpx, "Client", return_value=client),
+              patch.object(run_experiment, "now", return_value=clock)):
+            with self.assertRaisesRegex(ValueError, r"6\.4 sn ileride.*Windows saatini eşitle"):
+                run_experiment.check_live_measurement()
+
     def test_records_five_events_with_sufficient_spacing(self):
         clock = datetime(2026, 12, 8, 15, 51, tzinfo=validate_dc_fan.TR)
 

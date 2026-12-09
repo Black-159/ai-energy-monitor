@@ -26,11 +26,21 @@ def check_live_measurement():
             raise ValueError(f"Beklenen profil: dc / {FAN_ID} / {SOURCE}.")
         rows = client.get("/api/veriler", params={"device_id": FAN_ID, "source": SOURCE, "limit": 1})
         rows = rows.raise_for_status().json()
-    if rows and rows[0].get("measured_at"):
-        age = (now() - validate_dc_fan.timestamp(rows[0]["measured_at"])).total_seconds()
-        if 0 <= age < 15:
-            return
-    raise ValueError("Fan ölçümü güncel değil. ESP32 ve MQTT dinleyicisini kontrol et.")
+    if not rows or not rows[0].get("measured_at"):
+        raise ValueError("API'de zaman damgalı fan ölçümü bulunamadı.")
+    row = rows[0]
+    checked_at = now()
+    measured_at = validate_dc_fan.timestamp(row["measured_at"])
+    age = (checked_at - measured_at).total_seconds()
+    if age < -1:
+        detail = "ESP32 ve Windows saat eşitlemesini kontrol et."
+        if row.get("created_at"):
+            recorded_at = validate_dc_fan.timestamp(row["created_at"])
+            if (recorded_at - checked_at).total_seconds() > 1:
+                detail = "Sunucu kayıt zamanı da ileride. Önce Windows saatini eşitle."
+        raise ValueError(f"Saat farkı: Son ölçüm Windows saatinden {-age:.1f} sn ileride. {detail}")
+    if age >= 15:
+        raise ValueError(f"Son fan ölçümü {age:.1f} sn önce. ESP32 ve MQTT dinleyicisini kontrol et.")
 
 
 def save_session(path, session):
@@ -88,6 +98,7 @@ def validation_arguments(session, measurements):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group()
+    source.add_argument("--check", action="store_true", help="Deneye başlamadan canlı ölçümü kontrol et.")
     source.add_argument("--session", type=Path, help="Tamamlanmış bir oturumun session.json dosyası.")
     source.add_argument("--output-dir", type=Path, default=OUTPUT_DIR, help="Yeni deney kayıtlarının dizini.")
     parser.add_argument("--measurements", type=Path, help="Çevrimdışı doğrulama için ölçüm JSON'u.")
@@ -96,6 +107,10 @@ def main(argv=None):
         parser.error("--measurements için --session gerekli.")
 
     try:
+        if args.check:
+            check_live_measurement()
+            print("Fan ölçümü güncel. Deney başlatılabilir.")
+            return 0
         path = args.session or record_experiment(args.output_dir)
         session = json.loads(path.read_text(encoding="utf-8-sig"))
         arguments = validation_arguments(session, args.measurements)
