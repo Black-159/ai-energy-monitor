@@ -75,3 +75,20 @@ class TelegramTests(unittest.TestCase):
         self.assertEqual(sent[0][0], "/bot1:fake/sendMessage")
         self.assertEqual(sent[0][1]["chat_id"], "42")
         self.assertIn("test bildirimi", sent[0][1]["text"])
+
+    def test_cli_can_preview_a_high_current_alarm(self):
+        sent = []
+
+        def receive(request):
+            sent.append(json.loads(request.content))
+            return httpx.Response(200, json={"ok": True})
+
+        with (closing(httpx.Client(transport=httpx.MockTransport(receive))) as client,
+              patch.object(telegram.httpx, "Client", return_value=client),
+              patch.object(telegram, "bot_config", return_value=("1:fake", "42")),
+              patch.object(sys, "argv", ["notify.telegram", "--test-high-current"])):
+            telegram.main()
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(sent[0]["chat_id"], "42")
+        self.assertIn("[TEST] dc-fan-01 | Alarm başladı\nYüksek akım | Başlangıç akımı 198.0 mA",
+                      sent[0]["text"])
