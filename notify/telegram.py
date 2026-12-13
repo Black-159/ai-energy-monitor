@@ -9,7 +9,7 @@ import time
 
 import httpx
 
-from analysis.dc_fan_detector import FAN_ID, LIVE_WINDOW
+from analysis.dc_fan_detector import FAN_ID, LIVE_WINDOW, verified_band
 from runtime_support import RUNTIME, process_lock
 from settings import DEVICE_ID, MODE, SOURCE
 
@@ -41,18 +41,37 @@ def configure_store(db, chat_id, now):
     return db.execute("SELECT since FROM subscriptions WHERE chat_id = ?", (chat_id,)).fetchone()[0]
 
 
-def alarm_message(kind, current_a, title, timestamp):
+def local_time(stamp):
+    return datetime.fromisoformat(stamp).astimezone(TR).strftime("%d.%m.%Y %H:%M:%S TSİ")
+
+
+def duration(start, end):
+    seconds = (datetime.fromisoformat(end) - datetime.fromisoformat(start)).total_seconds()
+    minutes, seconds = divmod(round(max(0, seconds), 1), 60)
+    prefix = f"{int(minutes)} dk " if minutes else ""
+    return prefix + f"{seconds:g} sn".replace(".", ",")
+
+
+def alarm_message(kind, current_a, title, timestamp, *, power=None, ended_at=None, band=None):
     label = "Yüksek akım" if kind == "high_current" else "Düşük akım"
-    clock = datetime.fromisoformat(timestamp).astimezone(TR).strftime("%d.%m.%Y %H:%M:%S")
-    return f"{FAN_ID} | {title}\n{label} | Başlangıç akımı {current_a * 1000:.1f} mA\n{clock} TSİ"
+    lines = [f"{FAN_ID} | {title}", f"{label} | Başlangıç akımı {current_a * 1000:.1f} mA"]
+    if power is not None:
+        lines.append(f"Başlangıç gücü · {power:.2f} W")
+    if band:
+        lines.append(f"Akım kuralı · {band.low * 1000:.2f}–{band.high * 1000:.2f} mA")
+    lines.append(f"Başlangıç · {local_time(timestamp)}")
+    if ended_at:
+        lines.extend([f"Bitiş · {local_time(ended_at)}", f"Süre · {duration(timestamp, ended_at)}"])
+    return "\n".join(lines)
 
 
 def queue_notifications(db, chat_id, since, alarms, observed_at):
     window_start = observed_at - LIVE_WINDOW
+    band = verified_band(MODE, DEVICE_ID, SOURCE)
     with db:
         for alarm in alarms:
             kind = alarm.get("kind")
-            if kind not in ("high_current", "low_current"):
+            if alarm.get("alarm_type", "rule") != "rule" or kind not in ("high_current", "low_current"):
                 continue
             start = utc_stamp(alarm["started_at"])
             detected = utc_stamp(alarm["detected_at"])
@@ -77,8 +96,9 @@ def queue_notifications(db, chat_id, since, alarms, observed_at):
             if alarm["ended_at"] is not None:
                 phases.append(("end", utc_stamp(alarm["ended_at"]), "Alarm tamamlandı"))
             for phase, occurred_at, title in phases:
-                shown_at = start if phase == "start" else occurred_at
-                message = alarm_message(kind, alarm["start_current"], title, shown_at)
+                message = alarm_message(kind, alarm["start_current"], title, start,
+                                        power=alarm.get("start_power"), band=band,
+                                        ended_at=occurred_at if phase == "end" else None)
                 db.execute("""
                     INSERT OR IGNORE INTO notifications
                         (chat_id, alarm_start, kind, phase, occurred_at, message)
@@ -96,9 +116,14 @@ def track_measurements(db, chat_id, since, latest, now):
     phase = message = None
     if age >= STALE_AFTER and not outage:
         outage = (datetime.fromisoformat(last) + STALE_AFTER).isoformat()
-        phase, message = "lost", "Ölçüm kesildi. En az 15 saniyedir yeni veri yok."
+        phase = "lost"
+        message = (f"Ölçüm kesildi\nEn az 15 saniyedir yeni veri yok.\n"
+                   f"Son veri veya izleme başlangıcı · {local_time(last)}")
     elif age < STALE_AFTER and outage:
-        phase, message = "restored", "Ölçüm geri geldi."
+        phase = "restored"
+        before_gap = (datetime.fromisoformat(outage) - STALE_AFTER).isoformat()
+        message = (f"Ölçüm geri geldi\nVeri aralığı · {duration(before_gap, last)}\n"
+                   f"Yeni ölçüm · {local_time(last)}")
     with db:
         if phase:
             db.execute("""
@@ -181,7 +206,8 @@ def main():
         message = f"{FAN_ID} | Telegram test bildirimi"
         if args.test_high_current:
             message = "[TEST] " + alarm_message("high_current", .198, "Alarm başladı",
-                                                datetime.now(timezone.utc).isoformat())
+                                                datetime.now(timezone.utc).isoformat(), power=2.33,
+                                                band=verified_band(MODE, DEVICE_ID, SOURCE))
         try:
             with httpx.Client(timeout=8, trust_env=False) as client:
                 response = send_message(client, token, chat_id, message)

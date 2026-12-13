@@ -14,6 +14,49 @@ from analysis import run_experiment, validate_dc_fan
 
 
 class RunExperimentTests(unittest.TestCase):
+    def test_free_session_live_and_manual_events_without_training(self):
+        from analysis import free_experiment as free
+        from analysis.dc_fan_detector import CurrentBand, Sample
+        clock = validate_dc_fan.timestamp("2026-12-08T16:22:30")
+        samples = [Sample(clock + timedelta(seconds=s), .14 if 0 <= s < 3 else .1, 1.2)
+                   for s in range(-15, 10)]
+        with TemporaryDirectory() as directory, redirect_stdout(StringIO()):
+            with (patch.object(run_experiment, "check_live_measurement") as check,
+                  patch.object(free, "verified_band", return_value=CurrentBand(.09, .12)),
+                  patch.object(run_experiment, "now", side_effect=[
+                      clock, clock, clock + timedelta(seconds=3),
+                      clock + timedelta(seconds=4), clock + timedelta(seconds=10)]),
+                  patch("builtins.input", side_effect=["d", "", "f 16:22:20 2,5", "q"]),
+                  patch.dict("sys.modules", {"main": SimpleNamespace(supabase=object())}),
+                  patch.object(free, "read_samples", return_value=samples),
+                  patch.object(free, "sleep") as wait,
+                  patch.object(validate_dc_fan, "main") as calibrate):
+                self.assertEqual(run_experiment.main(["--serbest", "--output-dir", directory]), 0)
+                check.assert_called_once()
+                wait.assert_not_called()
+                calibrate.assert_not_called()
+            path = next(Path(directory).glob("*/session.json"))
+            events = json.loads(path.read_text(encoding="utf-8"))["events"]
+            self.assertEqual([(e["kind"], e["seconds"]) for e in events], [("brake", 2.5), ("stop", 3)])
+            report = path.with_name("session-report.md").read_text(encoding="utf-8")
+            self.assertIn("Yakalanan 1 · Ayrı alarm yok 1 · Veri yetersiz 0", report)
+
+    def test_free_session_replay_and_missing_data(self):
+        with TemporaryDirectory() as directory, redirect_stdout(StringIO()):
+            path = Path(directory) / "session.json"
+            path.write_text(json.dumps({
+                "mode": "free", "low_a": .0891, "high_a": .12214,
+                "events": [{"kind": "stop", "start": "2026-12-08T16:24:10+03:00", "seconds": 3}],
+            }), encoding="utf-8")
+            archive = Path(__file__).resolve().parents[1] / "docs" / "dc_fan_deney_2026-12-08.json"
+            report = path.with_name("session-report.md")
+            self.assertEqual(run_experiment.main(["--session", str(path), "--measurements", str(archive)]), 0)
+            self.assertIn("200.50 | Yakalandı · yüksek akım | 2.63", report.read_text(encoding="utf-8"))
+            empty = path.with_name("empty.json")
+            empty.write_text("[]", encoding="utf-8")
+            self.assertEqual(run_experiment.main(["--session", str(path), "--measurements", str(empty)]), 1)
+            self.assertIn("Ayrı alarm yok 0 · Veri yetersiz 1", report.read_text(encoding="utf-8"))
+
     def test_preflight_reports_clock_skew_for_current_measurement(self):
         clock = validate_dc_fan.timestamp("2026-12-09T03:00:00+03:00")
 

@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DC fan deneyi · 8 Aralık 2026</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#eef3f6;color:#112e42;font:16px/1.45 "Segoe UI",Arial,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1180px;margin:auto;padding:clamp(12px,2.6vw,34px)}
+header,.row,nav,.controls{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{font-size:13px;letter-spacing:.09em;text-transform:uppercase;font-weight:700;color:#116560}
+h1{font-size:clamp(26px,3.3vw,42px);line-height:1.15;letter-spacing:-.04em;margin:12px 0 18px}
+h2,p{margin:0}h2{font-size:20px;letter-spacing:-.02em}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;background:#102e42;color:white;border-radius:16px;padding:16px 24px}
+.stats b{display:block;font-size:clamp(21px,2.4vw,31px);font-weight:600}
+.stats div:first-child b{color:#86ead0}
+.stats span{font-size:14px;color:#d1e0e8}
+article{background:white;border:1px solid #d7e3ea;border-radius:16px;padding:clamp(12px,2vw,24px);margin-top:16px}
+button,select{cursor:pointer;font:600 15px "Segoe UI",sans-serif;color:#244359;padding:9px 15px;border:1px solid #c9d9e1;background:white;border-radius:8px}
+button:hover{background:#edf7f6}
+button[aria-pressed=true],#play{background:#076961;border-color:#076961;color:white}
+:focus-visible{outline:3px solid #e48144}
+nav{justify-content:flex-start;gap:7px;margin-bottom:18px}
+.legend{font-size:14px;color:#435f70;display:flex;gap:8px 16px;flex-wrap:wrap}
+.legend span:before{display:inline-block;content:"";width:12px;height:12px;vertical-align:middle;margin-right:6px;background:#ffe6ce;border-radius:3px}
+.legend .band:before{background:#e0f5ed;border:1px dashed #bd542c}
+.legend .hit:before{background:#cc421e;border-radius:50%}
+svg{width:100%;display:block;margin:10px 0}
+.controls{padding:10px 0 14px}
+input{flex:1;min-width:96px;accent-color:#087976;cursor:pointer}
+#play{min-width:114px}
+#readout{font-weight:600}
+#note{padding:13px 16px;background:#e9f6f2;border-left:4px solid #078276;border-radius:4px;font-size:17px}
+#note.active{background:#fff0e6;border-color:#c6461a}
+footer{font-size:14px;color:#405d70;margin:14px 3px}footer p{margin:7px 0}
+@media(max-width:680px){.stats{grid-template-columns:1fr 1fr;padding:14px;gap:10px}button,select{font-size:13px;padding:9px}.legend,.stats span{font-size:12px}#readout{width:100%}.controls{gap:7px}#play{min-width:88px}}
+</style>
+</head>
+<body><main>
+<header><span>12 V DC fan &nbsp; / &nbsp; ESP32 + INA219</span><span>Kayıttan oynatma · 8 Aralık 2026</span></header>
+<h1>Fan durduğunda akım nasıl değişti?</h1>
+<div class="stats">
+<div><b id="score"></b><span>Yakalanan olay</span></div>
+<div><b>0</b><span>Yanlış alarm · 30 dk normal</span></div>
+<div><b id="normal"></b><span>Normal akım ortalaması</span></div>
+<div><b id="peak"></b><span>En yüksek olay akımı</span></div>
+</div>
+<article>
+<nav id="options" aria-label="Deney bölümü"></nav>
+<div class="row"><h2 id="title"></h2><div class="legend">
+<span class="band" id="band"></span><span>İşaretli olay</span><span class="hit">Alarm doğrulandı</span>
+</div></div>
+<svg id="chart" role="img" aria-label="Akım (mA) ve ölçüm zamanı (TSİ)"></svg>
+<div class="controls">
+<button id="play">Oynat</button>
+<input id="seek" type="range" min="0" step="1" aria-label="Ölçümler arasında gezin">
+<select id="speed" aria-label="Oynatma hızı"><option value="1">1×</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option></select>
+<span id="readout"></span>
+</div>
+<p id="note"></p>
+</article>
+<footer>
+<p id="method"></p>
+<p id="source"></p>
+</footer>
+</main>
+<script>
+/*CHART*/
+const demo = /*ARCHIVE*/;
+const get = id => document.getElementById(id);
+const events = demo.events, band = demo.band;
+const seek = get("seek"), play = get("play");
+const peak = Math.max(...events.map(e => e.peak));
+const fmt = n => fanNumber.format(n);
+get("score").textContent = events.length + " / 5";
+get("normal").textContent = fmt(demo.normal) + " mA";
+get("peak").textContent = fmt(peak) + " mA";
+get("band").textContent = fmt(band.low) + "–" + fmt(band.high) + " mA";
+get("method").textContent = "İlk 20 dakika kalibrasyonda kullanıldı. Son 10 dakika bağımsız normal kontrol için ayrıldı. Akım aynı yönde en az " + fmt(band.duration) + " sn bant dışında kalınca alarm doğrulandı. Gecikme, işaretli başlangıçtan algılamaya kadar geçen süredir. Ağ ve bildirim süreleri hariçtir.";
+get("source").textContent = "Birleşik kayıttaki " + fmt(demo.total) + " ölçümün " + demo.recovered + " tanesi seri logdan kurtarıldı. Beş olayın tamamının zamanları saniyede bir örneğe göre yeniden oluşturuldu. Bu ekran canlı sisteme veri veya bildirim göndermez.";
+let selected, points, timer = null;
+const buttons = ["Genel görünüm", ...events.map(e => e.name)].map((name,i) => {
+  const btn = document.createElement("button");
+  btn.textContent = name;
+  btn.onclick = () => selectEvent(i - 1);
+  get("options").appendChild(btn);
+  return btn;
+});
+function pause() {
+  clearInterval(timer);
+  timer = null;
+  play.textContent = Number(seek.value) === Number(seek.max) ? "Oynat" : "Devam et";
+}
+function selectEvent(i) {
+  selected = events[i];
+  points = selected ? demo.points.filter(([t]) => t >= selected.at - 6000 && t <= selected.until + 5000) : demo.points;
+  buttons.forEach((b,k) => b.setAttribute("aria-pressed", String(k === i + 1)));
+  seek.max = points.length - 1;
+  seek.value = seek.max;
+  get("speed").value = selected ? "1" : "10";
+  get("title").textContent = (selected ? selected.name : "Akım geçmişi") + " · mA / TSİ";
+  pause();
+  render();
+}
+function render() {
+  const idx = Number(seek.value), [time, current] = points[idx];
+  const shown = selected ? [selected] : events;
+  const active = shown.find(e => e.detected <= time && (e.ended === null || time < e.ended));
+  drawFanChart(get("chart"), points.slice(0,idx+1), band, shown.map(e=>e.detected), {
+    from: points[0][0], to: points[points.length-1][0],
+    zones: shown.map(e=>[e.at,e.until]), scale: points
+  });
+  get("readout").textContent = fanClock.format(time) + " TSİ · " + fmt(current) + " mA";
+  const note = get("note");
+  note.className = active ? "active" : "";
+  if (active) {
+    note.textContent = active.name + " · Yüksek akım alarmı doğrulandı. Gecikme " + fmt((active.detected-active.at)/1000) + " sn.";
+  } else if (idx < points.length-1) {
+    const pending = shown.find(e=>time>=e.at && time<e.detected);
+    note.textContent = pending ? pending.name + " başladı. Alarm henüz doğrulanmadı." : "Bu ölçüm anında aktif alarm yok.";
+  } else if (selected) {
+    const message = selected === events[1]
+      ? "122,1 mA örneği üst eşiğin hemen altında kaldı. Ardından 126,6 ve 134,8 mA ölçülünce alarm doğrulandı."
+      : "Tepe akımı normal ortalamanın " + fmt(selected.peak/demo.normal) + " katına çıktı.";
+    note.textContent = "Tepe " + fmt(selected.peak) + " mA · Gecikme " + fmt((selected.detected-selected.at)/1000) + " sn. " + message;
+  } else {
+    note.textContent = "Üç fren ve iki durdurma yüksek akım alarmı üretti. Olay türleri deney sırasında işaretlendi. Bir olayı seçip saniye saniye izleyebilirsin.";
+  }
+}
+function start() {
+  if (Number(seek.value) >= Number(seek.max)) seek.value = 0;
+  render();
+  play.textContent = "Duraklat";
+  timer = setInterval(() => {
+    seek.value = Number(seek.value) + 1;
+    render();
+    if (Number(seek.value) >= Number(seek.max)) pause();
+  },1000 / Number(get("speed").value));
+}
+play.onclick = () => timer === null ? start() : pause();
+seek.oninput = () => { pause(); render(); };
+get("speed").onchange = () => { if (timer !== null) { pause(); start(); } };
+window.addEventListener("resize", render);
+selectEvent(-1);
+</script>
+</body></html>

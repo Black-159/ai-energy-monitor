@@ -4,7 +4,26 @@ Bir yükün gerilim, akım ve gücünü kendi kurduğum ölçüm devresiyle izle
 
 İlk fiziksel demo bir **12 V DC fan**dır. Fan frenlendiğinde ya da durdurulduğunda sistem akım değişimini algılar, panelde alarm gösterir ve Telegram bildirimi gönderir. Daha önce yapılan **230 V AC simülasyonu** ve yapay zekâ model deneyleri de depoda duruyor (bkz. [AC simülasyonu](#ac-simülasyonu-ve-yapay-zekâ-deneyleri)).
 
-<!-- Demo videosu / GIF buraya gelecek -->
+## Sunum ve kayıtlı deney
+
+Gerçek fan profilinde panelin üst kısmında son 20 ölçümün akım grafiği yer alır. Yeşil alan etkin alarm bandını, kırmızı noktalar dedektörün alarmı doğruladığı ölçümleri gösterir. Kural kapalıyken sadece akım çizilir. Kayıt aralığı seçimi alttaki güç geçmişine ve CSV indirmeye uygulanır.
+
+**Deneysel AI analizi** aynı fanın ölçümlerini Isolation Forest ile değerlendirir. Panel, son ölçüm zamanını `/api/dc-fan/ai?until=...` adresine gönderir. Mor çizgi anomali skorunu, kesikli çizgi modelle kaydedilen eşiği gösterir. Skor olasılık değildir. Tek eşik aşımı “Şüpheli”, art arda iki aşım “Anomali” olarak gösterilir. AI, alarm kaydı oluşturmaz ve Telegram mesajı göndermez.
+
+Model ilk açılışta veya 1,8 saniyeyi aşan veri boşluğundan sonra en az 63 ardışık ölçüm bekler. Panel, `runtime/models/dc_fan_iforest.joblib` bulunamazsa modelin kullanılamadığını gösterir. Yerel modeli yeniden üretmek için 13 Aralık ölçümlerine ve iki oturumun `runtime/fan-experiments` kayıtlarına erişim gerekir. `python -m analysis.dc_fan_ml --degerlendir` modeli ve [karşılaştırma raporunu](docs/dc_fan_ml_report.md) yeniden yazar. Yalnızca kendi eğittiğiniz güvenilir model dosyasını kullanın.
+
+**Yük eğilimi** akım kuralı etkin olan gerçek fanda küçük değişimleri incelemeye yarayan deneysel bir panel göstergesidir. Önceki 120 ölçümün medyanlarına göre son 5 ölçümün tamamında akım yüksekse, ortalama akım en az 5 mA ve ortalama güç en az 0,05 W artmışsa panel yükselişi gösterir. Panel son 20 ölçüm içinde biten pencerelerden akım artışı en yüksek olanı gösterir. İlk yüklemede en fazla 100 kayıt okunur. 1,8 saniyeden uzun kesintiler birikimi sıfırlar. Bu işaret doğal dalgalanmalarda da çıkabilir. AI kararını, akım alarmını ve Telegram'ı etkilemez.
+
+Panelde **8 Aralık deneyini oynat** düğmesi [kayıtlı deneyi](http://127.0.0.1:8000/fan-deneyi) açar. Genel görünümü 10× hızda izleyebilir veya beş olaydan birini seçip 1× hızda oynatabilirsin. Turuncu alanlar deneyde işaretlenen zaman aralıklarını gösterir. Olay adları deney etiketlerinden gelir. Dedektör beşinde de yüksek akım algıladı.
+
+Sunumdan önce internet, API ve donanım olmadan açılabilen tek dosyalık bir kopya oluşturabilirsin.
+
+```powershell
+& .\.venv\Scripts\python.exe -m analysis.fan_demo
+Start-Process .\runtime\DC-Fan-Sunum.html
+```
+
+Demo arşivdeki ölçümlere göre bandı ve alarm anlarını yeniden hesaplar. Canlı kuralı değiştirmez, veritabanına kayıt yapmaz ve Telegram bildirimi göndermez.
 
 ## Sonuç: DC fan anomali doğrulaması (8 Aralık 2026)
 
@@ -151,9 +170,19 @@ Telegram bağlantısını denemek için (botla sohbeti önce `/start` ile başla
 & .\.venv\Scripts\python.exe -m notify.telegram --test
 ```
 
-Akım alarmı bildirimleri için doğrulanmış fan kuralının (`analysis/dc_fan_rule.json`) bulunması gerekir.
+Akım alarmı bildirimleri için doğrulanmış fan kuralının (`analysis/dc_fan_rule.json`) bulunması gerekir. Mesajlar başlangıç akımını, gücü, kural bandını ve Türkiye saatini gösterir. Bitiş mesajında alarm süresi, ölçüm geri geldiğinde ise iki kayıt arasındaki süre yer alır.
 
 ### Deney ve alarm doğrulaması
+
+Serbest deney için sistem çalışırken ikinci bir PowerShell açın.
+
+```powershell
+& .\.venv\Scripts\python.exe -m analysis.run_experiment --serbest
+```
+
+Etkin fan kuralıyla doğrudan başlayabilirsiniz. Fren için `f`, durdurma için `d` yazıp Enter'a basın. Olay bittiğinde tekrar Enter'a basın. Aynı gün daha önce gerçekleştirdiğiniz bir olayı `f 15:42:10 6` biçiminde girebilirsiniz (başlangıç TSİ, süre saniye). Her kayıt otomatik saklanır. `q` ile oturumu bitirip raporu alın. Kayıtları tekrar değerlendirmek için `--session` ile kaydedilen `session.json` dosyasını verin.
+
+Serbest mod olay sayısını ve sırasını sınırlamaz. Önceden belirlenen akım bandını kullanır ve değiştirmez. Normal kontrol süresi olmadığı için yanlış alarm oranı hesaplanmaz. Kayıt boşluğu olan olaylar raporda ayrıca gösterilir.
 
 Canlı deney (sistem çalışırken ayrı bir terminalde):
 
@@ -161,7 +190,7 @@ Canlı deney (sistem çalışırken ayrı bir terminalde):
 & .\.venv\Scripts\python.exe -m analysis.run_experiment
 ```
 
-Araç 30 dakikalık normal çalışmayı zamanlar, üç fren ve iki durdurmanın başlangıcını Enter ile kaydeder. Oturum ve rapor `runtime/fan-experiments` altına yazılır. Canlı ölçümlerle başarılı doğrulama `analysis/dc_fan_rule.json` dosyasını üretir.
+Araç 30 dakikalık normal çalışmayı zamanlar, üç fren ve iki durdurmanın başlangıcını Enter ile kaydeder. Oturum ve rapor `runtime/fan-experiments` altına yazılır. Kılavuzlu araç canlı kuralı değiştirmez. Kuralı oluşturmak için `analysis.validate_dc_fan` gerçek deneyin saatleriyle, `--measurements` verilmeden başarıyla çalıştırılmalıdır.
 
 Kaydedilmiş deneyi cihaz olmadan tekrar doğrulamak için (bu kullanım canlı kuralı değiştirmez):
 
@@ -236,4 +265,4 @@ ai-energy-monitor/
 - Temiz, tamamen canlı 30 dakikalık deneyle fan kuralını yeniden doğrulamak
 - Median tabanlı alarm, alarm türleri ve otomatik yeniden başlatma
 - Sıcaklık sensörü eklemek (değerlendiriliyor)
-- Fan verisiyle eğitilip doğrulanmış bir yapay zekâ modeli
+- Deneysel fan modelini farklı günlerde toplanan bağımsız ölçümlerle sınamak
