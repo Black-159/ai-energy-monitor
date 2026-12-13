@@ -6,7 +6,7 @@ import tempfile
 import httpx
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from postgrest.exceptions import APIError
 from fastapi import FastAPI, Query, HTTPException
 from pydantic import BaseModel, AwareDatetime
@@ -16,6 +16,8 @@ from supabase import create_client, Client
 from measurement_schema import Measurement
 from settings import DEVICE_ID, SOURCE, MODE, AC_SIMULATION_AI, LEGACY_DC_DEVICE, DEVICE_STALE_SECONDS, validate_profile
 from analysis.dc_fan_detector import LIVE_WINDOW, detect, read_completed_alarms, read_samples, verified_band
+from analysis.fan_demo import chart_band, render_demo
+from analysis.dc_fan_detector import FAN_ID
 from ac_api import register_ac_routes
 from ac_contract import model_info
 
@@ -216,10 +218,47 @@ def measurement_energy_summary(
     return {**summary, "cost_tl": cost}
 
 
+DASHBOARD = Path(__file__).resolve().parent / "dashboard"
+
+
 @app.get("/", include_in_schema=False)
 def dashboard():
-    html_file = Path(__file__).resolve().parent / "dashboard" / "index.html"
-    return FileResponse(html_file)
+    return FileResponse(DASHBOARD / "index.html")
+
+
+@app.get("/fan-chart.js", include_in_schema=False)
+def fan_chart():
+    return FileResponse(DASHBOARD / "fan-chart.js", media_type="application/javascript")
+
+
+@app.get("/fan-deneyi", include_in_schema=False)
+def fan_demo():
+    return HTMLResponse(render_demo())
+
+
+@app.get("/api/dc-fan/bant")
+def fan_band():
+    band = verified_band(MODE, DEVICE_ID, SOURCE)
+    if band is None:
+        raise HTTPException(404, "Etkin fan kuralı yok.")
+    return chart_band(band)
+
+
+@app.get("/api/dc-fan/ai")
+def fan_shadow_score(until: AwareDatetime):
+    if (MODE, DEVICE_ID, SOURCE) != ("dc", FAN_ID, "device"):
+        raise HTTPException(404, "DC fan profili etkin değil.")
+    age = (datetime.now(timezone.utc) - until).total_seconds()
+    if not -2 <= age <= DEVICE_STALE_SECONDS:
+        return {"state": "stale"}
+    try:
+        from analysis.fan_shadow import live_result
+        return live_result(supabase, until)
+    except ImportError:
+        return {"state": "unavailable"}
+    except (APIError, httpx.RequestError, ValueError, TypeError, KeyError) as error:
+        raise HTTPException(503, "Fan skoru hesaplanamadı.") from error
+
 
 def require_dc_analysis():
     if MODE != "dc" or DEVICE_ID != "sim-dc-01" or SOURCE != "simulator":
@@ -334,10 +373,10 @@ def get_monitor_config():
     if MODE=="dc":
         # Gerçek DC cihazda AI alarmı, model o cihazın verisiyle eğitilip doğrulanana kadar kapalı.
         notice=("5 V DC simülasyon deneyi. Model yalnızca bu deney için değerlendirilmiştir." if dc_simulation
-                else "Gerçek 12 V DC fan ölçümleri. AI alarmı kapalı: model bu fanın verisiyle henüz eğitilip doğrulanmadı.")
+                else "Gerçek 12 V DC fan ölçümleri. AI alarmı kapalı. Akım kuralı etkin değil.")
     rule_ready = verified_band(MODE, DEVICE_ID, SOURCE) is not None
     if rule_ready:
-        notice = "12 V DC fan akım alarmı açık. Tamamlanan alarmlar 7 gün boyunca gösterilir."
+        notice = "Akım alarmı açık. Telegram bildirimleri akım kuralına ve ölçüm kesintilerine bağlı."
     return {**({"dc_fan_rule_ready": True} if rule_ready else {}),
             "device_id":DEVICE_ID,"source":SOURCE,"mode":MODE,
             "label":validate_profile(MODE,DEVICE_ID,SOURCE),"notice":notice,

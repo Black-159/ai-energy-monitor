@@ -66,7 +66,9 @@ class RealDcApiTests(unittest.TestCase):
 
     def test_config_shows_12v_fan_and_ai_disabled(self):
         self.use_profile("dc", FAN_ID, "device")
-        config = self.client.get("/api/config").json()
+        with patch.object(self.module, "verified_band", return_value=None):
+            config = self.client.get("/api/config").json()
+            self.assertEqual(self.client.get("/api/dc-fan/bant").status_code, 404)
         self.assertEqual((config["device_id"], config["source"], config["mode"]), (FAN_ID, "device", "dc"))
         self.assertEqual(config["label"], "12 V DC fan")
         self.assertFalse(config["ai_ready"])
@@ -95,6 +97,9 @@ class RealDcApiTests(unittest.TestCase):
             with patch.object(self.module, "read_samples", return_value=samples):
                 config = self.client.get("/api/config").json()
                 response = self.client.get("/api/analiz/alarmlar")
+                self.assertEqual(self.client.get("/api/dc-fan/bant").json(), {
+                    "low": 94, "high": 110, "gapMs": 1800, "duration": 0.75,
+                })
         self.assertTrue(config["dc_fan_rule_ready"])
         self.assertFalse(config["ai_ready"])
         self.assertEqual(response.status_code, 200)
@@ -121,6 +126,7 @@ class RealDcApiTests(unittest.TestCase):
 
     def test_legacy_5v_simulation_profile_still_works(self):
         self.use_profile("dc", "sim-dc-01", "simulator")
+        self.assertEqual(self.client.get("/api/dc-fan/bant").status_code, 404)
         config = self.client.get("/api/config").json()
         self.assertEqual(config["label"], "5 V DC deneyi")
         self.assertTrue(config["ai_ready"])
@@ -129,9 +135,29 @@ class RealDcApiTests(unittest.TestCase):
         self.assertEqual((params["device_id"], params["source"]), ("eq.sim-dc-01", "eq.simulator"))
 
     def test_ac_profile_config_unchanged(self):
+        self.assertEqual(self.client.get("/api/dc-fan/bant").status_code, 404)
         config = self.client.get("/api/config").json()
         self.assertEqual((config["mode"], config["label"], config["notice"]), ("ac", "230 V AC enerji izleme", None))
         self.assertFalse(config["ai_ready"])
+
+    def test_demo_is_offline_and_does_not_read_live_measurements_or_rule(self):
+        with patch.object(self.module, "verified_band", side_effect=AssertionError):
+            page = self.client.get("/fan-deneyi")
+            chart = self.client.get("/fan-chart.js")
+        self.assertEqual(self.requests, [])
+        self.assertEqual(page.status_code, 200)
+        self.assertEqual(chart.status_code, 200)
+        self.assertIn(chart.text, page.text)
+        self.assertIn("Kayıttan oynatma", page.text)
+        self.assertNotIn("/*ARCHIVE*/", page.text)
+        self.assertNotIn("fetch(", page.text)
+        self.assertNotIn(" src=", page.text)
+        archive = json.loads(page.text.split("const demo = ", 1)[1].split(";", 1)[0])
+        self.assertEqual(archive["recovered"], 660)
+        self.assertEqual(archive["band"]["high"], 122.14)
+        self.assertEqual([e["detected"] - e["at"] for e in archive["events"]],
+                         [2631, 5631, 3631, 1631, 2631])
+        self.assertEqual(max(e["peak"] for e in archive["events"]), 200.5)
 
 
 class RealDcSubscriberTests(unittest.TestCase):

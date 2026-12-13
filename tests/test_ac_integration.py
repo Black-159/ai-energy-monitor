@@ -58,7 +58,8 @@ class WireContractTests(unittest.TestCase):
     def test_subscriber_accepts_optional_ac_fields_and_requires_identity(self):
         import subscriber
         data=dict(device_id="ac-demo-01",voltage=230,current=1,power=115,power_factor=.5,energy_wh=12,frequency_hz=50,measured_at="2026-11-24T10:00:00Z",measurement_id="2e4e46c1-39ac-4a2b-a361-73f95c996a8f",source="simulator")
-        with patch.object(subscriber,"DEVICE_ID","ac-demo-01"):
+        with (patch.object(subscriber,"DEVICE_ID","ac-demo-01"),
+              patch.object(subscriber,"EXPECTED_SOURCE","simulator")):
             self.assertEqual(parse_payload(json.dumps(data).encode())["power_factor"],.5)
             del data["measurement_id"]
             with self.assertRaises(ValueError):parse_payload(json.dumps(data).encode())

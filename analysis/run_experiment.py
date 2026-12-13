@@ -1,4 +1,4 @@
-"""Kılavuzlu DC fan deneyini kaydet ve sonucu raporla."""
+"""Kılavuzlu veya serbest DC fan deneyini kaydet ve sonucu raporla."""
 import argparse
 from datetime import datetime
 import json
@@ -99,8 +99,10 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--check", action="store_true", help="Deneye başlamadan canlı ölçümü kontrol et.")
+    source.add_argument("--serbest", "--free", action="store_true",
+                        help="Beklemeden, istediğin sırada fren ve durdurma kaydet.")
     source.add_argument("--session", type=Path, help="Tamamlanmış bir oturumun session.json dosyası.")
-    source.add_argument("--output-dir", type=Path, default=OUTPUT_DIR, help="Yeni deney kayıtlarının dizini.")
+    parser.add_argument("--output-dir", type=Path, default=OUTPUT_DIR, help="Yeni deney kayıtlarının dizini.")
     parser.add_argument("--measurements", type=Path, help="Çevrimdışı doğrulama için ölçüm JSON'u.")
     args = parser.parse_args(argv)
     if args.measurements and not args.session:
@@ -111,8 +113,18 @@ def main(argv=None):
             check_live_measurement()
             print("Fan ölçümü güncel. Deney başlatılabilir.")
             return 0
-        path = args.session or record_experiment(args.output_dir)
+        if args.serbest:
+            from analysis.free_experiment import record
+            check_live_measurement()
+            path = record(args.output_dir, save_session, now)
+            if path is None:
+                return 0
+        else:
+            path = args.session or record_experiment(args.output_dir)
         session = json.loads(path.read_text(encoding="utf-8-sig"))
+        if session.get("mode") == "free":
+            from analysis.free_experiment import report_session
+            return report_session(path, session, args.measurements)
         arguments = validation_arguments(session, args.measurements)
         report = path.with_name(f"{path.stem}-report.md")
         result = validate_dc_fan.main(arguments, report_path=report, activate=False)

@@ -100,16 +100,87 @@
     @media (max-width: 480px) {
       .fan-alarm-history li { grid-template-columns: 1fr; }
     }
+    .fan-view { max-width: 1110px; margin: auto; padding: clamp(14px, 3vw, 36px); font-variant-numeric: tabular-nums; }
+    .fan-view header, .fan-row, .fan-legend, .fan-view .toolbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap;
+    }
+    .fan-view header { margin-bottom: 16px; }
+    .fan-view h1 { margin: 0; font-size: clamp(28px,3.2vw,40px); letter-spacing: -.04em; }
+    .fan-view h2 { margin: 0; font-size: 21px; letter-spacing: -.02em; }
+    .fan-view p { color: #415d70; line-height: 1.45; margin: 7px 0; }
+    .fan-view #deviceLabel { margin: 3px 0; }
+    .fan-view #liveAlarmStatus { background: #def4ed; color: #125b50; border-left: 4px solid #098575; padding: 12px 16px; border-radius: 6px; font-weight: 600; }
+    .fan-view #liveAlarmStatus.is-active { border-color: #bf4624; background: #ffede5; color: #942e16; }
+    .fan-view #liveAlarmStatus.is-unavailable, .fan-view #liveAlarmStatus.off { border-color: #b37c17; background: #fff3d7; color: #704409; }
+    .fan-view .measurements { background: #102e42; color: white; border: none; border-radius: 16px; margin: 16px 0; grid-template-columns: repeat(3,1fr); gap: 12px; }
+    .fan-view .measurements dt { color: #d1e0e8; font-size: 15px; }
+    .fan-view .measurements dd { margin: 3px 0 0; font-size: clamp(21px, 3.1vw, 36px); }
+    .fan-view #current { color: #86ead0; }
+    .fan-view .surface, .fan-view .fan-alarm-history {
+      background: white; border: 1px solid #d7e3ea; padding: clamp(14px, 2vw, 24px); border-radius: 16px; margin: 16px 0;
+    }
+    .fan-view #fanPanel:not([hidden]) {
+      display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 16px; margin: 16px 0;
+    }
+    .fan-view #fanPanel .surface { margin: 0; min-width: 0; }
+    #fanPanel svg { width: 100%; display: block; margin: 8px 0; }
+    #fanPanel .fan-row { min-height: 30px; }
+    #fanPanel .fan-legend { margin-top: 12px; min-height: 22px; gap: 4px 10px; }
+    #fanPanel h2 { font-size: 19px; }
+    .decision { padding: 5px 10px; border-radius: 16px; background: #edf2f7; color: #435b70; font-size: 14px; font-weight: 600; }
+    .decision.normal { background: #dcf6ef; color: #115f53; }
+    .decision.suspect { background: #fff2d3; color: #7e4902; }
+    .decision.anomaly { background: #ffede5; color: #9b3015; }
+    .experimental { font-size: 12px; letter-spacing: .02em; color: #5144ac; font-weight: 600; }
+    #aiScore { color: #5144ac; font-weight: 650; }
+    #aiThreshold:not(:empty)::before { width: 20px; border-top: 2px dashed #bd542c; }
+    .fan-view #aiWaiting { display: grid; place-items: center; min-height: 180px; padding: 0 14px; text-align: center; background: #f6f7fc; border-radius: 8px; }
+    .fan-view #aiWaiting[hidden] { display: none; }
+    @media (max-width: 719px) { .fan-view #fanPanel:not([hidden]) { grid-template-columns: 1fr; } }
+    @media (min-width: 720px) and (max-width: 885px) {
+      #fanPanel .fan-legend { font-size: 12px; gap: 4px; }
+      #fanPanel h2 { font-size: 16px; }
+      .decision { font-size: 13px; padding: 4px 8px; }
+    }
+    .fan-legend { font-size: 14px; color: #415d70; }
+    .fan-legend span::before { content: ""; display: inline-block; vertical-align: middle; margin-right: 6px; }
+    #bandLabel::before { width: 13px; height: 10px; background: #e0f5ed; border: 1px dashed #bd542c; }
+    #hitLabel::before { width: 10px; height: 10px; background: #cc421e; border-radius: 50%; }
+    .fan-view #fanCaption, .fan-view #connectionStatus, .fan-view #analysisNotice { font-size: 14px; }
+    .fan-view #fanCaption, .fan-view #aiCaption { border-top: 1px solid #e2e9ec; padding-top: 10px; margin: 0; font-size: 14px; }
+    .fan-view #loadTrend { padding: 10px 14px; background: #f8fbfd; font-size: 14px; border-radius: 8px; }
+    .fan-view #loadTrend.rising { background: #fff0ce; color: #724208; font-weight: 600; }
+    .fan-view .toolbar { justify-content: start; margin-bottom: 14px; }
+    .fan-view select, .fan-view .download-button, .fan-view button, #openDemo {
+      font: 600 15px "Segoe UI", sans-serif; padding: 10px 14px; border-radius: 8px;
+      margin: 0; background: white; color: #185769; border: 1px solid #bed0da; text-decoration: none;
+    }
+    .fan-view button, #openDemo { background: #076961; border-color: #076961; color: white; }
+    #openDemo:hover, .fan-view button:hover { background: #06554f; }
+    .fan-view #deviceFreshness:not(:empty) { font-weight: 600; color: #89450c; }
+    .fan-view .telemetry { display: flex; flex-wrap: wrap; gap: 0 18px; font-size: 14px; }
+    .fan-view .telemetry p:empty { display: none; }
+    .fan-view #alarmList { max-height: 385px; overflow-y: auto; }
+    .fan-view #alarmList li { grid-template-columns: minmax(125px,1fr) 4fr; }
+    @media (max-width: 630px) {
+      .fan-view .measurements { padding: 13px 10px; gap: 5px; }
+      .fan-view .measurements dd { font-size: clamp(15px,4.4vw,23px); }
+      .fan-view .measurements dt, .fan-legend { font-size: 13px; }
+      .fan-view #alarmList li { grid-template-columns: 1fr; }
+    }
   </style>
 </head>
 
 <body>
 
-  <main>
-    <h1>Enerji İzleme</h1>
-    <p id="deviceLabel">Cihaz ayarı yükleniyor</p>
-    <p id="analysisNotice" role="status"></p>
-    <p id="connectionStatus" role="status">Bağlantı durumu kontrol ediliyor.</p>
+  <main id="monitor">
+    <header>
+      <div>
+        <h1 id="pageTitle">Enerji İzleme</h1>
+        <p id="deviceLabel">Cihaz ayarı yükleniyor</p>
+      </div>
+      <a id="openDemo" href="/fan-deneyi" target="_blank" rel="noopener" hidden>8 Aralık deneyini oynat ↗</a>
+    </header>
     <p id="liveAlarmStatus" role="status"></p>
 
     <dl class="measurements">
@@ -131,11 +202,44 @@
     </dl>
     <p id="energyCounterNote" hidden>Enerji sayacı cihaz veya simülasyon yeniden başladığında sıfırlanabilir.</p>
 
+    <div id="fanPanel" hidden>
+      <section class="surface">
+        <div class="fan-row">
+          <h2>Akım kuralı · mA</h2>
+          <span class="decision" id="ruleDecision">Bekleniyor</span>
+        </div>
+        <div class="fan-legend">
+          <span id="bandLabel" hidden></span><span id="hitLabel" hidden>Alarm noktası</span>
+        </div>
+        <svg id="fanPlot" role="img" aria-label="Son ölçümlerin akımı ve alarm anları, Türkiye saati"></svg>
+        <p id="fanCaption" role="status"></p>
+      </section>
+      <section class="surface">
+        <div class="fan-row">
+          <h2>AI analizi <span class="experimental">Deneysel</span></h2>
+          <span class="decision" role="status" id="aiDecision">Bekleniyor</span>
+        </div>
+        <div class="fan-legend">
+          <span id="aiScore">Skor —</span><span id="aiThreshold"></span>
+        </div>
+        <div id="aiChart" hidden>
+          <svg id="aiPlot" role="img" aria-label="Isolation Forest anomali skoru ve kesikli eşik çizgisi, Türkiye saati"></svg>
+        </div>
+        <p id="aiWaiting">Güncel fan ölçümü bekleniyor.</p>
+        <p id="aiCaption">Isolation Forest · Skor iki ölçüm üst üste eşiği aşarsa anomali gösterilir. AI bildirim göndermez.</p>
+      </section>
+    </div>
+    <p id="loadTrend" role="status" hidden></p>
+    <p id="analysisNotice" role="status"></p>
+    <p id="connectionStatus" role="status">Bağlantı durumu kontrol ediliyor.</p>
+    <div class="telemetry">
     <p id="measuredTimestamp">Son ölçüm: —</p>
     <p id="deviceFreshness" role="status"></p>
     <p id="timestamp">Sunucuya kayıt: —</p>
     <p id="status" role="status">Veriler bekleniyor.</p>
-        <p>
+    </div>
+    <section class="surface">
+        <div class="toolbar">
       <label for="timeRange">Kayıt aralığı:</label>
       <select id="timeRange">
         <option value="">Son kayıtlar</option>
@@ -143,11 +247,11 @@
         <option value="24">Son 24 saat</option>
         <option value="168">Son 7 gün</option>
       </select>
-    </p>
-    <p id="hourlyEnergy" role="status" hidden></p>
-    <p id="rangeEnergy" role="status" hidden></p>
     <button id="refresh" type="button">Verileri yenile</button>
     <a class="download-button" id="downloadCsv" href="/api/veriler/csv" download>CSV indir</a>
+        </div>
+    <p id="hourlyEnergy" role="status" hidden></p>
+    <p id="rangeEnergy" role="status" hidden></p>
         <h2>Güç geçmişi</h2>
     <div style="position: relative; height: 320px;">
       <canvas id="powerChart" aria-label="Güç geçmişi grafiği">
@@ -157,13 +261,15 @@
 
     <p id="chartStatus" role="status"></p>
     <p id="chartWarning" role="status"></p>
+    </section>
     <section id="alarmSection" hidden>
       <h2 id="alarmHeading">Son tamamlanan alarmlar</h2>
       <p id="alarmStatus" role="status"></p>
       <ul id="alarmList"></ul>
     </section>
   </main>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+  <script src="/fan-chart.js"></script>
+  <script async id="powerLibrary" src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
   
   <script>
     const status = document.getElementById("status");
@@ -183,6 +289,191 @@
     let fanAlarmStatus = {message: "Fan alarmı kontrol ediliyor.", state: ""};
     let lastHistoryRequest = null;
     let lastHourlyEnergyRequest = null;
+    let fanPoints = [], fanDetections = [], fanBand = null;
+    let fanReadFailed = false;
+    let aiResult = null;
+    let aiRequest = 0;
+    let trendRows = [];
+
+    // Advisory only. Evaluate every sample between refreshes, including brief rises.
+    function loadRise(rows) {
+      const median = values => {
+        values.sort((a,b) => a-b);
+        return (values[59] + values[60]) / 2;
+      };
+      let best = null;
+      for (let end = Math.max(125, rows.length - 19); end <= rows.length; end++) {
+        const reference = rows.slice(end - 125, end - 5);
+        const recent = rows.slice(end - 5, end);
+        const base = median(reference.map(p => p.ma));
+        if (!recent.every(p => p.ma > base)) continue;
+        const delta = recent.reduce((sum,p) => sum + p.ma, 0) / 5 - base;
+        const power = recent.reduce((sum,p) => sum + p.w, 0) / 5 - median(reference.map(p => p.w));
+        if (delta >= 5 && power >= 0.05 && (!best || delta > best.delta)) {
+          best = {delta, power, start: recent[0].at, end: recent[4].at};
+        }
+      }
+      return best;
+    }
+
+    function updateLoadTrend(rows) {
+      const unique = new Map(trendRows.map(row => [row.at, row]));
+      for (const row of rows) {
+        const at = Date.parse(row.measured_at);
+        if (Number.isFinite(at) && Number.isFinite(row.current) && Number.isFinite(row.power)) {
+          unique.set(at, {at, ma: row.current * 1000, w: row.power});
+        }
+      }
+      trendRows = [...unique.values()].sort((a,b) => a.at-b.at).slice(-144);
+      for (let i = trendRows.length - 1; i > 0; i--) {
+        if (trendRows[i].at - trendRows[i-1].at > 1800) {
+          trendRows = trendRows.slice(i);
+          break;
+        }
+      }
+      const el = document.getElementById("loadTrend");
+      const last = trendRows[trendRows.length - 1];
+      el.hidden = !last || last.at !== lastMeasurementTime || typeof fanClock === "undefined" ||
+        Date.now() - last.at > (currentConfig.stale_after_seconds ?? 15) * 1000;
+      if (el.hidden) return;
+      const rise = loadRise(trendRows);
+      el.className = rise ? "rising" : "";
+      el.textContent = rise
+        ? `Yük artışı · ${fanClock.format(rise.start)}–${fanClock.format(rise.end)} · 5 ölçüm ortalaması +${formatter.format(rise.delta)} mA / +${formatter.format(rise.power)} W · Deneysel, bildirim göndermez.`
+        : trendRows.length < 125 ? `Yük eğilimi için ölçüm birikiyor · ${trendRows.length} / 125`
+        : "Yük eğilimi · Son 20 ölçümde kalıcı bir artış görülmedi.";
+    }
+
+    function isFan(config) {
+      return config?.mode === "dc" && config.source === "device" && config.device_id === "dc-fan-01";
+    }
+
+    function setDecision(id, label, state = "") {
+      const badge = document.getElementById(id);
+      if (badge.textContent !== label) badge.textContent = label;
+      badge.className = "decision " + state;
+    }
+
+    function renderAI() {
+      if (!isFan(currentConfig)) return;
+      const age = (Date.now() - lastMeasurementTime) / 1000;
+      let result = aiResult;
+      if (fanReadFailed) result = {state: "error"};
+      else if (!Number.isFinite(lastMeasurementTime)) result = {state: "no_data"};
+      else if (age < -2 || age > (currentConfig.stale_after_seconds ?? 15)) result = {state: "stale"};
+      const plot = document.getElementById("aiPlot");
+      const waiting = document.getElementById("aiWaiting");
+      const score = document.getElementById("aiScore");
+      const threshold = document.getElementById("aiThreshold");
+      const points = result?.points || [];
+      const state = result?.state;
+      const labels = {normal: "Normal", suspect: "Şüpheli", anomaly: "Anomali"};
+      const ready = Boolean(labels[state] && points.length && typeof drawFanChart === "function");
+      document.getElementById("aiChart").hidden = !ready;
+      waiting.hidden = ready;
+      threshold.textContent = Number.isFinite(result?.threshold) && typeof scoreNumber !== "undefined"
+        ? "Eşik " + scoreNumber.format(result.threshold) : "";
+      if (!ready) {
+        plot.innerHTML = "";
+        document.getElementById("aiCaption").textContent = "Isolation Forest · Deneysel analiz bildirim göndermez.";
+        score.textContent = "Skor —";
+        const [label, text] = {
+          warming: ["Hazırlanıyor", `Model için kesintisiz ölçüm birikiyor · ${result?.samples} / ${result?.required}`],
+          stale: ["Veri eski", "Ölçüm güncel değil. AI değerlendirmesi duraklatıldı."],
+          no_data: ["Bekleniyor", "Güncel fan ölçümü bekleniyor."],
+          unavailable: ["Model yok", "Yerel model bulunamadı veya yüklenemedi."],
+          restart: ["API bekleniyor", "AI analizi için start.ps1 ile çalışan sistemi yeniden başlatın."],
+          error: ["Kullanılamıyor", "AI skoru alınamadı. Sonraki yenilemede tekrar denenecek."]
+        }[state] || ["Bekleniyor", "Skor hesaplanıyor…"];
+        setDecision("aiDecision", label);
+        waiting.textContent = text;
+        return;
+      }
+      setDecision("aiDecision", labels[state], state);
+      const latest = points[points.length - 1];
+      score.textContent = "Skor " + scoreNumber.format(latest.score);
+      const trace = points.map(p => [Date.parse(p.at), p.score]);
+      const hits = points.filter(p => p.state === "anomaly").map(p => Date.parse(p.at));
+      document.getElementById("aiCaption").textContent = hits.length
+        ? `Isolation Forest · Grafikteki son anomali ${fanClock.format(hits[hits.length - 1])} TSİ · AI bildirim göndermez.`
+        : "Isolation Forest · Skor iki ölçüm üst üste eşiği aşarsa anomali gösterilir. AI bildirim göndermez.";
+      drawFanChart(plot, trace, null, hits, {threshold: result.threshold,
+        from: Math.min(fanPoints[0]?.[0] ?? trace[0][0], trace[0][0]), to: lastMeasurementTime});
+    }
+
+    async function loadAI(stamp) {
+      const request = ++aiRequest;
+      if (!stamp || !Number.isFinite(lastMeasurementTime) ||
+          Date.now() - lastMeasurementTime > (currentConfig.stale_after_seconds ?? 15) * 1000) {
+        aiResult = null;
+        renderAI();
+        return;
+      }
+      let next;
+      try {
+        const response = await fetchMeasurements("/api/dc-fan/ai?until=" + encodeURIComponent(stamp));
+        if (response.status === 404) next = {state: "restart"};
+        else {
+          if (!response.ok) throw new Error();
+          next = await response.json();
+          if (!next?.state || (next.points && (!Array.isArray(next.points) ||
+              !Number.isFinite(next.threshold) || Date.parse(next.measured_at) !== Date.parse(stamp) ||
+              !next.points.every(p => Number.isFinite(p.score) && Number.isFinite(Date.parse(p.at)))))) {
+            throw new Error();
+          }
+        }
+      } catch { next = {state: "error"}; }
+      if (request !== aiRequest || !isFan(currentConfig)) return;
+      aiResult = next;
+      renderAI();
+    }
+
+    function renderCurrentChart() {
+      if (!isFan(currentConfig)) return;
+      const caption = document.getElementById("fanCaption");
+      const plot = document.getElementById("fanPlot");
+      const bandLabel = document.getElementById("bandLabel");
+      bandLabel.hidden = !fanBand;
+      document.getElementById("hitLabel").hidden = !currentConfig.dc_fan_rule_ready;
+      if (typeof drawFanChart !== "function") {
+        caption.textContent = "Akım grafiği yüklenemedi.";
+        return;
+      }
+      bandLabel.textContent = fanBand
+        ? `${fanNumber.format(fanBand.low)}–${fanNumber.format(fanBand.high)} mA` : "";
+      drawFanChart(plot, fanPoints, fanBand, fanDetections);
+      const info = fanBand
+        ? `Alarm için aynı yönde en az ${fanNumber.format(fanBand.duration)} sn bant dışı ölçüm gerekir.`
+        : currentConfig.dc_fan_rule_ready ? "Alarm bandı okunamadı." : "Akım kuralı kapalı.";
+      caption.textContent = fanReadFailed ? "Ölçümler yenilenemedi. Grafik eski olabilir."
+        : !fanPoints.length ? "Zaman damgalı akım ölçümü bekleniyor."
+        : `Son ${fanPoints.length} ölçüm · TSİ · Tepe ${fanNumber.format(Math.max(...fanPoints.map(p => p[1])))} mA · ${info}`;
+    }
+
+    async function loadBand(config) {
+      let result = null;
+      try {
+        const response = await fetchMeasurements("/api/dc-fan/bant");
+        if (response.ok) {
+          const band = await response.json();
+          if ([band.low, band.high, band.gapMs, band.duration].every(Number.isFinite)
+              && band.high > band.low && band.low > 0) result = band;
+        }
+      } catch { /* A missing band must not prevent displaying raw measurements. */ }
+      if (currentConfig === config) {
+        fanBand = result;
+        renderCurrentChart();
+      }
+    }
+
+    if (typeof window !== "undefined") window.addEventListener("resize", () => {
+      renderCurrentChart();
+      renderAI();
+    });
+    let waitingForChart = null;
+    document.getElementById("powerLibrary").addEventListener("load", () => {
+      if (waitingForChart) updateChart(...waitingForChart);
+    });
 
     function renderAnalysisStatus() {
       const element = document.getElementById("liveAlarmStatus");
@@ -207,10 +498,12 @@
       const chartStatus = document.getElementById("chartStatus");
 
       if (typeof Chart === "undefined") {
+        waitingForChart = [measurements, bucketSeconds];
         chartStatus.textContent =
           "Grafik kütüphanesi yüklenemedi. İnternet bağlantısını kontrol et.";
         return;
       }
+      waitingForChart = null;
 
       const points = measurements
         .filter(item => bucketSeconds !== null || item.measured_at != null)
@@ -296,6 +589,9 @@
     function renderDeviceFreshness() {
       const ageSeconds = lastMeasurementTime === null ? NaN : (Date.now() - lastMeasurementTime) / 1000;
       const threshold = currentConfig?.stale_after_seconds ?? 15;
+      if (!Number.isFinite(ageSeconds) || ageSeconds > threshold || ageSeconds < -2) {
+        document.getElementById("loadTrend").hidden = true;
+      }
       document.getElementById("deviceFreshness").textContent =
         ageSeconds > threshold ? `Cihaz çevrimdışı olabilir · son veri ${Math.floor(ageSeconds)} sn önce` : "";
       if (currentConfig?.dc_fan_rule_ready) renderFanAlarmStatus();
@@ -393,22 +689,53 @@
           document.getElementById("liveAlarmStatus").className = "";
         }
         currentConfig = monitorConfig;
+        const fan = isFan(monitorConfig);
+        document.getElementById("monitor").className = fan ? "fan-view" : "";
+        document.getElementById("pageTitle").textContent = fan ? "DC fan izleme" : "Enerji İzleme";
+        document.getElementById("openDemo").hidden = !fan;
+        document.getElementById("fanPanel").hidden = !fan;
+        if (fan && monitorConfig.dc_fan_rule_ready) {
+          loadBand(monitorConfig);
+        } else {
+          if (fan) setDecision("ruleDecision", "Kapalı");
+          else { aiRequest++; aiResult = null; }
+          fanBand = null;
+          fanDetections = [];
+          document.getElementById("liveAlarmStatus").className = fan ? "off" : "";
+        }
         renderAnalysisStatus();
         if (alarmsReady) loadAlarms();
         const params = new URLSearchParams({
           device_id: monitorConfig.device_id,
           source: monitorConfig.source
         });
-        const response = await fetchMeasurements(`/api/veriler?limit=20&${params}`);
+        const trackTrend = fan && monitorConfig.dc_fan_rule_ready;
+        const limit = trackTrend && trendRows.length < 100 ? 100 : 20;
+        const response = await fetchMeasurements(`/api/veriler?limit=${limit}&${params}`);
 
         if (!response.ok) {
           throw new Error(`API hata döndürdü: ${response.status}`);
         }
 
-        const measurements = await response.json();
+        const rows = await response.json();
+        const measurements = rows.slice(0, 20);
+        if (fan) {
+          fanReadFailed = false;
+          fanPoints = measurements
+            .filter(row => row.measured_at && Number.isFinite(row.current))
+            .map(row => [Date.parse(row.measured_at), row.current * 1000])
+            .filter(([t]) => Number.isFinite(t)).sort((a,b) => a[0]-b[0]);
+          renderCurrentChart();
+        }
         const latest = measurements[0];
         const latestTimestamp = latest?.measured_at ?? latest?.created_at;
         lastMeasurementTime = latestTimestamp == null ? null : new Date(latestTimestamp).getTime();
+        if (trackTrend) updateLoadTrend(rows);
+        else {
+          trendRows = [];
+          document.getElementById("loadTrend").hidden = true;
+        }
+        if (fan) loadAI(latest?.measured_at);
         renderDeviceFreshness();
 
         const summaryRequests = [];
@@ -505,6 +832,10 @@
 
         await Promise.all(summaryRequests);
       } catch (error) {
+        fanReadFailed = true;
+        document.getElementById("loadTrend").hidden = true;
+        renderAI();
+        renderCurrentChart();
         status.textContent =
           `Veriler yenilenemedi. Görünen değerler güncel olmayabilir. ${error.message}`;
       } finally {
@@ -524,7 +855,8 @@
     loadMeasurement();
     setInterval(() => {
       if (!document.hidden) {
-        if (currentConfig?.dc_fan_rule_ready) renderFanAlarmStatus();
+        if (currentConfig?.dc_fan_rule_ready) renderDeviceFreshness();
+        renderAI();
         loadMeasurement(false);
       }
     }, 5000);   
@@ -562,8 +894,8 @@
       return alarm.kind === "high_current" ? "Yüksek akım" : "Düşük akım";
     }
 
-    function setFanAlarmStatus(message, state = "") {
-      fanAlarmStatus = {message, state};
+    function setFanAlarmStatus(message, state = "", label = "") {
+      fanAlarmStatus = {message, state, label};
       renderFanAlarmStatus();
     }
 
@@ -571,7 +903,10 @@
       const banner = document.getElementById("liveAlarmStatus");
       const age = (Date.now() - lastMeasurementTime) / 1000;
       let {message, state} = fanAlarmStatus;
-      if (!Number.isFinite(lastMeasurementTime)) {
+      if (fanReadFailed) {
+        message = "Fan ölçümleri yenilenemedi.";
+        state = "is-unavailable";
+      } else if (!Number.isFinite(lastMeasurementTime) || age < -2) {
         message = "Fan ölçümü bekleniyor.";
         state = "is-unavailable";
       } else if (age > (currentConfig?.stale_after_seconds ?? 15)) {
@@ -579,16 +914,23 @@
         state = "is-unavailable";
       }
       banner.className = state ? `fan-alarm-status ${state}` : "fan-alarm-status";
+      if (state === "is-active") setDecision("ruleDecision", fanAlarmStatus.label, "anomaly");
+      else if (state || !fanAlarmStatus.label) setDecision("ruleDecision", "Bekleniyor");
+      else setDecision("ruleDecision", "Normal", "normal");
       if (banner.textContent !== message) banner.textContent = message;
     }
 
     function renderLiveFanAlarm(alarms) {
+      fanDetections = alarms.map(a => Date.parse(a.detected_at)).filter(Number.isFinite);
+      renderCurrentChart();
       const active = alarms.find(alarm => alarm.ended_at === null);
       if (active) {
         const started = new Date(active.started_at).toLocaleTimeString("tr-TR");
-        setFanAlarmStatus(`Aktif alarm: ${fanAlarmKind(active)} · ${started} itibarıyla`, "is-active");
+        const current = Number.isFinite(active.start_current)
+          ? ` · Başlangıç ${milliFormatter.format(active.start_current * 1000)} mA` : "";
+        setFanAlarmStatus(`Aktif alarm: ${fanAlarmKind(active)} · ${started} itibarıyla${current}`, "is-active", fanAlarmKind(active));
       } else {
-        setFanAlarmStatus("Aktif fan alarmı yok.");
+        setFanAlarmStatus("Aktif fan alarmı yok.", "", "Normal");
       }
     }
 
@@ -620,9 +962,10 @@
       loadingFanHistory = true;
       lastFanHistoryRequest = Date.now();
       const status = document.getElementById("alarmStatus");
+      if (!document.getElementById("alarmList").children.length) status.textContent = "Son 7 günün alarmları yükleniyor…";
       try {
         const response = await fetch(`${alarmEndpoint}?hours=168&limit=100`, {
-          cache: "no-store", signal: AbortSignal.timeout(15000)
+          cache: "no-store", signal: AbortSignal.timeout(60000)
         });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const alarms = await response.json();
@@ -681,6 +1024,8 @@
         status.textContent = alarms.length ? "" : "Henüz tamamlanan alarm yok.";
       } catch {
         if (currentConfig?.dc_fan_rule_ready) {
+          fanDetections = [];
+          renderCurrentChart();
           setFanAlarmStatus("Fan alarm durumu alınamadı.", "is-unavailable");
         } else {
           status.textContent = "Alarmlar yenilenemedi. Liste güncel olmayabilir.";

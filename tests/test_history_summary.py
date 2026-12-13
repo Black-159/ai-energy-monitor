@@ -112,7 +112,9 @@ class HistorySummaryTests(unittest.TestCase):
             ("dc", "dc-fan-01", "device", "12 V DC fan", False, "/api/analiz/alarmlar"),
         )
         for mode, device_id, source, label, ai_ready, alarm_endpoint in profiles:
-            with self.subTest(device=device_id), patch.object(self.module, "DEVICE_STALE_SECONDS", 23):
+            with (self.subTest(device=device_id),
+                  patch.object(self.module, "verified_band", return_value=None),
+                  patch.object(self.module, "DEVICE_STALE_SECONDS", 23)):
                 self.module.MODE, self.module.DEVICE_ID, self.module.SOURCE = mode, device_id, source
                 response = self.client.get("/api/config")
                 self.assertEqual(response.status_code, 200)
