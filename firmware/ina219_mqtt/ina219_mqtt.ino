@@ -12,7 +12,8 @@
     Kütüphaneler: "Adafruit INA219", "PubSubClient" (Nick O'Leary)
     Seri Monitör: 115200 baud
 
-  Wi-Fi bilgilerini arduino_secrets.h dosyasına yaz. O dosyayı git'e gönderme.
+  Wi-Fi bilgilerini ve MQTT topic'ini arduino_secrets.h dosyasına yaz
+  (örnek: arduino_secrets.example.h). O dosyayı git'e gönderme.
 */
 #include <WiFi.h>
 #include <PubSubClient.h>
@@ -20,13 +21,13 @@
 #include <Adafruit_INA219.h>
 #include <time.h>
 #include <sys/time.h>
-#include "arduino_secrets.h"   // WIFI_SSID, WIFI_PASSWORD
+#include "arduino_secrets.h"   // WIFI_SSID, WIFI_PASSWORD, SECRET_MQTT_TOPIC
 
 // ---- mqtt/mqtt.env ile aynı olmalı ----
 const char* MQTT_BROKER = "test.mosquitto.org";
 const int   MQTT_PORT   = 1883;
 const char* DEVICE_ID   = "dc-fan-01";
-const char* MQTT_TOPIC  = "akilli-enerji/913b0279368d42e7a78cb0f2e5180037/dc-fan-01/measurements";
+const char* MQTT_TOPIC  = SECRET_MQTT_TOPIC;  // herkese açık broker: tahmin edilemez bir topic kullan
 
 // ---- donanım / zamanlama ----
 const int SDA_PIN = 21;

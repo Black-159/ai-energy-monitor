@@ -29,18 +29,32 @@ class FanDetectionTests(unittest.TestCase):
         ]
         candidates = [row.at for row in reversed(rows) if band.classify(row.current)]
 
-        def read_window(database, start, end):
-            return [row for row in rows if start <= row.at < end]
+        def read_window(database, start, end, *, windows):
+            return [row for row in rows if start <= row.at < end
+                    and any(a <= row.at < b for a, b in windows)]
 
         with (patch("analysis.dc_fan_detector.excursion_times", return_value=candidates),
-              patch("analysis.dc_fan_detector.read_samples", side_effect=read_window)):
+              patch("analysis.dc_fan_detector.read_samples", side_effect=read_window) as read):
             history = read_completed_alarms(None, START, now, band, limit=100,
                                             stale_after=15 * SECOND)
+        read.assert_called_once()
         self.assertEqual(history, [alarm for alarm in reversed(
             detect(rows, band, observed_until=now, stale_after=15 * SECOND)
         ) if alarm.ended_at is not None])
         self.assertEqual([alarm.start.at for alarm in history], [now - 9 * SECOND, START + 10 * SECOND])
         self.assertEqual([alarm.as_dict()["start_current"] for alarm in history], [.070, .140])
+
+    def test_history_batches_preserve_order_limit_and_gaps(self):
+        rows = [s for i in range(26) for s in samples((10*i, .14), (10*i+1, .15))]
+        band = CurrentBand(.09, .12)
+        now = START + 300 * SECOND
+        def read_batch(database, start, end, *, windows):
+            return [s for s in rows if any(a <= s.at < b for a,b in windows)]
+        with (patch("analysis.dc_fan_detector.excursion_times", return_value=[s.at for s in reversed(rows)]),
+              patch("analysis.dc_fan_detector.read_samples", side_effect=read_batch) as read):
+            alarms = read_completed_alarms(None, START, now, band, limit=17, stale_after=15 * SECOND)
+        self.assertEqual(read.call_count, 2)
+        self.assertEqual(alarms, detect(rows, band, observed_until=now, stale_after=15 * SECOND)[::-1][:17])
 
     def test_recorded_experiment_matches_fixed_rule_without_false_alarms(self):
         fixture = Path(__file__).resolve().parents[1] / "docs" / "dc_fan_deney_2026-12-08.json"

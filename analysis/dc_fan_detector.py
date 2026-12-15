@@ -4,6 +4,8 @@ from datetime import datetime, timedelta
 import json
 import math
 from pathlib import Path
+from itertools import islice
+from bisect import bisect_left, bisect_right
 
 FAN_ID = "dc-fan-01"
 SOURCE = "device"
@@ -102,11 +104,11 @@ def detect(samples, band, *, observed_until, stale_after=MAX_SAMPLE_GAP):
     return alarms
 
 
-def read_samples(database, start, end):
+def read_samples(database, start, end, *, windows=None):
     samples = []
     last_id = 0
     while True:
-        rows = (
+        query = (
             database.table("energy_measurements")
             .select("id,measured_at,current,power")
             .eq("device_id", FAN_ID)
@@ -114,6 +116,14 @@ def read_samples(database, start, end):
             .gte("measured_at", start.isoformat())
             .lt("measured_at", end.isoformat())
             .gt("id", last_id)
+        )
+        if windows:
+            query = query.or_(",".join(
+                f"and(measured_at.gte.{a.isoformat()},measured_at.lt.{b.isoformat()})"
+                for a, b in windows
+            ))
+        rows = (
+            query
             .order("id")
             .limit(500)
             .execute()
@@ -167,15 +177,28 @@ def excursion_windows(times):
         yield first, last
 
 
+def history_samples(database, windows, end, stale_after):
+    # Bound PostgREST URL length while fetching multiple alarm windows per request.
+    while batch := list(islice(windows, 12)):
+        ranges = [
+            (first, end if end - last <= stale_after else
+             min(end, last + MAX_SAMPLE_GAP + timedelta(microseconds=1)))
+            for first, last in batch
+        ]
+        samples = read_samples(database, ranges[-1][0], ranges[0][1], windows=ranges)
+        times = [sample.at for sample in samples]
+        for (first, last), (_, stop) in zip(batch, ranges):
+            # Keep the same context as a single query, including at most one successor.
+            left = bisect_left(times, first)
+            right = min(bisect_right(times, last) + 1, bisect_left(times, stop))
+            yield samples[left:right]
+
+
 def read_completed_alarms(database, start, end, band, *, limit, stale_after):
     completed = []
-    for first, last in excursion_windows(excursion_times(database, start, end, band)):
-        # Include raw readings so in-band samples and duplicate timestamps are handled
-        # by the same detector as on the live path.
-        context_end = end if end - last <= stale_after else last + MAX_SAMPLE_GAP + timedelta(microseconds=1)
-        samples = read_samples(database, first, min(end, context_end))
-        successor = next((i for i, sample in enumerate(samples) if sample.at > last), len(samples))
-        alarms = detect(samples[:successor + 1], band, observed_until=end, stale_after=stale_after)
+    windows = excursion_windows(excursion_times(database, start, end, band))
+    for samples in history_samples(database, windows, end, stale_after):
+        alarms = detect(samples, band, observed_until=end, stale_after=stale_after)
         for alarm in reversed(alarms):
             if alarm.ended_at is not None:
                 completed.append(alarm)

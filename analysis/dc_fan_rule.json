@@ -1,0 +1,7 @@
+{
+  "verification": "passed",
+  "version": 1,
+  "low_a": 0.0891,
+  "high_a": 0.12214,
+  "note": "08.12.2026 deneyi. Bant 15:51-16:11 canli Supabase olcumlerinden (1200 olcum). Olay dogrulamasi seri logdan kurtarilan veriyle: 5/5 yakalandi, 0 yanlis alarm. Ayrinti: docs/dc_fan_anomaly_report.md. Tam canli veriyle tekrar dogrulanacak."
+}
