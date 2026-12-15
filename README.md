@@ -2,6 +2,8 @@
 
 Bir yükün gerilim, akım ve gücünü kendi kurduğum ölçüm devresiyle izleyen; ölçümleri MQTT ve FastAPI üzerinden veritabanına kaydedip web panelinde gösteren ve olağan dışı akım değişimlerinde Telegram'dan alarm gönderen IoT projesi.
 
+> **English summary:** An AI-assisted smart energy monitoring system. An ESP32 reads voltage, current and power from an INA219 sensor on a 12 V DC fan and publishes one reading per second over MQTT. A Python service stores the readings in Supabase through FastAPI, a web dashboard shows them live, and Telegram sends alerts. A current-band rule raises the alerts; an Isolation Forest model runs beside it on the dashboard. On 19 labelled brake and stop events the rule detected 18 with no false alarms, and the model detected 19 with 3 false alarms. Completed course project, December 2026.
+
 İlk fiziksel demo bir **12 V DC fan**dır. Fan frenlendiğinde ya da durdurulduğunda sistem akım değişimini algılar, panelde alarm gösterir ve Telegram bildirimi gönderir. Daha önce yapılan **230 V AC simülasyonu** ve yapay zekâ model deneyleri de depoda duruyor (bkz. [AC simülasyonu](#ac-simülasyonu-ve-yapay-zekâ-deneyleri)).
 
 ## Sunum ve kayıtlı deney
@@ -25,18 +27,21 @@ Start-Process .\runtime\DC-Fan-Sunum.html
 
 Demo arşivdeki ölçümlere göre bandı ve alarm anlarını yeniden hesaplar. Canlı kuralı değiştirmez, veritabanına kayıt yapmaz ve Telegram bildirimi göndermez.
 
-## Sonuç: DC fan anomali doğrulaması (8 Aralık 2026)
+## Sonuçlar
 
-| | |
-|---|---|
-| Normal çalışma | 30 dk, saniyede 1 ölçüm |
-| Kalibrasyon | İlk 20 dk (1200 ölçüm) → normal akım 93,1–118,1 mA |
-| Alarm bandı | 89,1–122,1 mA, bant dışında en az 0,75 sn |
-| Olaylar | 3 fren + 2 durdurma |
-| Sonuç | **5/5 olay yakalandı, normal aralıkta 0 yanlış alarm** |
-| Algılama gecikmesi | 1,6–5,6 sn (ölçüm zamanına göre) |
+İki test oturumunda 19 etiketli olay (12 fren, 7 tam durdurma) ve olaylar arasındaki 3.378 normal ölçüm üzerinde iki dedektör aynı veriyle karşılaştırıldı.
 
-Deney sırasında subscriber çöktüğü için yaklaşık 18 dakikalık bölüm veritabanına yazılamadı. ESP32 aynı ölçümleri seri porta da yazdığı için bu bölüm seri logdan geri kazanıldı. Veritabanındaki 1357 ölçüm seri logla birebir eşleşti. Doğrulama bu birleşik veriyle yapıldı, tamamen canlı veriyle tekrarlanacak. Ayrıntılar: [DC fan anomali raporu](docs/dc_fan_anomaly_report.md).
+| Dedektör | Yakalanan olay | Yanlış alarm | En uzun gecikme |
+|---|---|---|---|
+| Akım bandı kuralı (89,1–122,1 mA, bant dışında en az 0,75 sn) | 18 / 19 | 0 | 5,6 sn |
+| Isolation Forest (gölge mod, sadece panelde) | 19 / 19 | 3 | 3,6 sn |
+
+- Kuralın kaçırdığı olay, tepesi 121,7 mA'de kalan hafif bir frendi (sınırın 0,44 mA altında).
+- Model, akımın sabit sınırı geçip geçmediğine değil, fanın son 2 dakikalık normalinden ne kadar saptığına bakar. Bu yüzden hafif frenleri daha erken görür, ama arada yanlış alarm verir. Bildirimleri bu nedenle kural gönderir.
+- Bunlar tek bir fan üzerinde prototip sonuçlarıdır; 19 olay kesin bir karşılaştırma için azdır. Modelin özellikleri ilk oturumun sonuçlarına bakılarak seçildiği için o oturum tam bağımsız bir test değildir.
+- İlk oturumda subscriber çöktü; kayıp ölçümler ESP32 seri logundan geri kazanıldı (veritabanındaki 1.357 ölçüm seri logla birebir eşleşti).
+
+Ayrıntılar: [kural doğrulaması](docs/dc_fan_anomaly_report.md) · [Isolation Forest karşılaştırması](docs/dc_fan_ml_report.md)
 
 Gözlem: bu fanda tam durdurma akımı düşürmüyor, tersine yaklaşık 200 mA'e kadar yükseltiyor. Hafif frenlerde eşik payı dar, bu yüzden daha hafif bir fren kaçabilir.
 
@@ -82,7 +87,11 @@ Bağlantı:
 
 <!-- Bağlantı fotoğrafı veya şeması buraya gelebilir -->
 
-Firmware: [`firmware/ina219_mqtt`](firmware/ina219_mqtt/ina219_mqtt.ino) (Arduino IDE, "ESP32 Dev Module", Adafruit INA219 ve PubSubClient kütüphaneleri). Wi-Fi bilgileri Git'e eklenmeyen `arduino_secrets.h` dosyasında tutulur.
+Firmware: [`firmware/ina219_mqtt`](firmware/ina219_mqtt/ina219_mqtt.ino) (Arduino IDE, "ESP32 Dev Module", Adafruit INA219 ve PubSubClient kütüphaneleri). Wi-Fi bilgileri ve MQTT topic'i Git'e eklenmeyen `arduino_secrets.h` dosyasında tutulur. [`arduino_secrets.example.h`](firmware/ina219_mqtt/arduino_secrets.example.h) dosyasını bu adla kopyalayıp kendi değerlerinizi yazın. Herkese açık broker kullanıldığı için topic'e tahmin edilemez bir kimlik koyun:
+
+```powershell
+python -c "import secrets; print(secrets.token_hex(16))"
+```
 
 ## Özellikler
 
@@ -142,13 +151,13 @@ TELEGRAM_CHAT_ID=          # isteğe bağlı
 # mqtt/mqtt.env
 MQTT_BROKER=test.mosquitto.org
 MQTT_PORT=1883
-MQTT_TOPIC=akilli-enerji/<benzersiz-ad>/dc-fan-01/measurements
+MQTT_TOPIC=akilli-enerji/<rastgele-id>/dc-fan-01/measurements
 DEVICE_ID=dc-fan-01
 EXPECTED_SOURCE=device
 API_URL=http://127.0.0.1:8000/api/veri-ekle
 ```
 
-- `MONITOR_DEVICE_ID` ile `DEVICE_ID` aynı olmalıdır. Firmware'deki topic de `MQTT_TOPIC` ile aynı olmalıdır.
+- `MONITOR_DEVICE_ID` ile `DEVICE_ID` aynı olmalıdır. `arduino_secrets.h` içindeki `SECRET_MQTT_TOPIC` de `MQTT_TOPIC` ile birebir aynı olmalıdır.
 - Supabase anahtarı yalnızca backend `.env` dosyasında kalır.
 - PowerShell'de önceden tanımlanmış ortam değişkenleri dosyadaki ayarların önüne geçer.
 
@@ -177,8 +186,10 @@ Akım alarmı bildirimleri için doğrulanmış fan kuralının (`analysis/dc_fa
 Serbest deney için sistem çalışırken ikinci bir PowerShell açın.
 
 ```powershell
-& .\.venv\Scripts\python.exe -m analysis.run_experiment --serbest
+.\deney.ps1
 ```
+
+Bu kısayol `python -m analysis.run_experiment --serbest` komutunu çalıştırır.
 
 Etkin fan kuralıyla doğrudan başlayabilirsiniz. Fren için `f`, durdurma için `d` yazıp Enter'a basın. Olay bittiğinde tekrar Enter'a basın. Aynı gün daha önce gerçekleştirdiğiniz bir olayı `f 15:42:10 6` biçiminde girebilirsiniz (başlangıç TSİ, süre saniye). Her kayıt otomatik saklanır. `q` ile oturumu bitirip raporu alın. Kayıtları tekrar değerlendirmek için `--session` ile kaydedilen `session.json` dosyasını verin.
 
@@ -255,14 +266,15 @@ ai-energy-monitor/
 
 - Public MQTT broker (test.mosquitto.org) yalnızca deneme içindir. Benzersiz topic erişim kontrolü sağlamaz. Gerçek kullanım için özel broker, TLS ve kimlik doğrulama gerekir (MQTT istemcileri TLS ve kullanıcı adı/parolayı destekler).
 - API kimlik doğrulaması içermez, doğrudan internete açılmamalıdır.
-- `.env`, `mqtt.env` ve `arduino_secrets.h` Git'e eklenmez.
+- `.env`, `mqtt.env` ve `arduino_secrets.h` Git'e eklenmez. Supabase anahtarı, Telegram token'ı, Wi-Fi şifresi ve MQTT topic'i yalnızca bu dosyalarda durur.
 - Kuyruk, QoS1 mesajını yerel diske yazdıktan sonra onaylar. Disk arızası, QoS0 veya broker oturumunun silinmesi durumunda kayıpsızlık garantisi yoktur.
-- Fan alarm kuralı tek bir deneyle kalibre edildi ve tamamen canlı veriyle tekrar doğrulanacak.
+- Fan alarm kuralı ve model tek bir fan üzerinde, iki test oturumuyla doğrulandı.
 - Gerçek 230 V AC ölçümü yapılmamıştır.
 
-## Sonraki Adımlar
+## Yazar
 
-- Temiz, tamamen canlı 30 dakikalık deneyle fan kuralını yeniden doğrulamak
-- Median tabanlı alarm, alarm türleri ve otomatik yeniden başlatma
-- Sıcaklık sensörü eklemek (değerlendiriliyor)
-- Deneysel fan modelini farklı günlerde toplanan bağımsız ölçümlerle sınamak
+Ali Alperen Çakır, Çukurova Üniversitesi Elektrik-Elektronik Mühendisliği, IoT dersi projesi (Aralık 2026).
+
+## Lisans
+
+[MIT](LICENSE)
