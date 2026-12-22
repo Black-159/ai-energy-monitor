@@ -6,6 +6,10 @@
 
 An end-to-end IoT system that measures a 12 V DC fan's voltage, current and power, stores the readings, shows them on a live dashboard, and sends a Telegram alert when the fan is braked or stopped.
 
+![Fan current in mA during three brakes and two full stops, with the alarm band and alarm points](docs/fan-experiment.png)
+
+*Recorded run, 8 December 2026: fan current in mA over time. Green is the normal band, orange marks three brakes and two full stops, and red dots show when the rule confirmed an alarm.*
+
 **Stack:** ESP32 · INA219 · MQTT · Python · FastAPI · PostgreSQL (Supabase) · scikit-learn · Chart.js · GitHub Actions
 
 ## Highlights
